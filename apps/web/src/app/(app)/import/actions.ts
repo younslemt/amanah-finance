@@ -49,8 +49,9 @@ export async function confirmImport(_p: FormState, fd: FormData): Promise<FormSt
   if (!uuid.test(accountId)) return formError('Import invalide : recommencez.');
   const prepared = await prepareImport(ctx, { accountId, profile: String(fd.get('profile') ?? ''), text: String(fd.get('csv') ?? '') });
   if (!prepared.ok) return formError(prepared.message);
-  // Doublons connus inclus : la base les écarte elle-même et les compte (journal du lot exact)
-  const rows = toImportPayload([...prepared.preview.toInsert, ...prepared.preview.duplicates]);
+  // Doublons connus inclus : la base les écarte elle-même et les compte (journal du lot exact) ;
+  // les lignes déjà reçues de la banque par l'API ne sont jamais envoyées
+  const rows = toImportPayload(prepared.payload);
   if (prepared.preview.toInsert.length === 0) return formError('Aucune nouvelle opération à importer : toutes sont déjà enregistrées.');
   const { data, error } = await ctx.supabase.rpc('import_transactions', {
     p_household_id: ctx.householdId, p_account_id: accountId, p_source: 'csv',

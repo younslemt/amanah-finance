@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { isDemoMode } from '@/lib/env';
 import { requireOnboardedSession } from '@/lib/supabase/session';
-import { STATE_COOKIE, completeConnection } from '@/lib/banking/bank-sync';
+import { STATE_COOKIE, completeConnection, psuHeadersFrom } from '@/lib/banking/bank-sync';
 
 /**
  * Retour de la banque (Enable Banking redirige ici avec `code` et `state`, ou `error`).
@@ -21,6 +21,8 @@ export async function GET(request: NextRequest) {
   const p = request.nextUrl.searchParams;
   const r = await completeConnection(ctx, {
     code: p.get('code') ?? undefined, state: p.get('state') ?? undefined, error: p.get('error') ?? undefined,
-  }, request.cookies.get(STATE_COOKIE)?.value);
-  return r.ok ? back(`resultat=connecte&importees=${r.imported}`) : back(`resultat=echec&motif=${r.code}`);
+  }, request.cookies.get(STATE_COOKIE)?.value, psuHeadersFrom((n) => request.headers.get(n)));
+  return r.ok
+    ? back(`resultat=connecte&importees=${r.imported}&relies=${r.linkedManual}&ecartes=${r.skippedAccounts}`)
+    : back(`resultat=echec&motif=${r.code}`);
 }

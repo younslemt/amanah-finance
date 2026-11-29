@@ -179,3 +179,86 @@ export function getProvider(id: 'demo' | 'csv'): BankingProvider {
     case 'csv': return new CsvProvider();
   }
 }
+
+// ---------------------------------------------------------------------------
+// Rapprochements entre sources (API bancaire et relevés CSV) — fonctions pures
+// ---------------------------------------------------------------------------
+
+/** Clé de rapprochement entre sources : même date comptable, même montant signé. */
+export const overlapKey = (t: Pick<ProviderTransaction, 'bookedOn' | 'amountCents'>) => `${t.bookedOn}|${t.amountCents}`;
+
+/** Compte des opérations d'une AUTRE source, par clé de rapprochement. */
+export function overlapCounts(rows: ReadonlyArray<Pick<ProviderTransaction, 'bookedOn' | 'amountCents'>>): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const r of rows) m.set(overlapKey(r), (m.get(overlapKey(r)) ?? 0) + 1);
+  return m;
+}
+
+/**
+ * Une même opération ne doit jamais être comptée deux fois quand elle arrive par deux sources
+ * dont les libellés diffèrent (relevé CSV et API bancaire) : chaque opération déjà présente
+ * d'une autre source sur le même compte absorbe AU PLUS une opération identique (date, montant).
+ * Deux achats identiques le même jour restent deux opérations si l'autre source n'en a qu'un.
+ */
+export function dropOverlap<T extends Pick<ProviderTransaction, 'bookedOn' | 'amountCents'>>(
+  rows: readonly T[], otherSource: ReadonlyMap<string, number>,
+): { fresh: T[]; overlaps: T[] } {
+  const left = new Map(otherSource);
+  const fresh: T[] = [];
+  const overlaps: T[] = [];
+  for (const r of rows) {
+    const k = overlapKey(r);
+    const n = left.get(k) ?? 0;
+    if (n > 0) { left.set(k, n - 1); overlaps.push(r); } else fresh.push(r);
+  }
+  return { fresh, overlaps };
+}
+
+/** Opérations dont la référence bancaire (entry_reference) est déjà enregistrée sur le compte. */
+export function dropKnownReferences<T extends Pick<ProviderTransaction, 'externalId'>>(
+  rows: readonly T[], known: ReadonlySet<string>,
+): { fresh: T[]; known: T[] } {
+  const fresh: T[] = [];
+  const seen: T[] = [];
+  for (const r of rows) (r.externalId && known.has(r.externalId) ? seen : fresh).push(r);
+  return { fresh, known: seen };
+}
+
+export interface ExistingAccount {
+  id: string;
+  connectionId: string | null;
+  externalId: string | null;
+  stableKey: string | null;
+  ibanLast4: string | null;
+  currency: string;
+  archived: boolean;
+}
+
+/**
+ * Compte Amanah à utiliser pour un compte bancaire autorisé, sans jamais en créer un doublon :
+ * 1. même connexion, même identité stable (renouvellement d'autorisation) ;
+ * 2. même connexion, même fin d'IBAN et même devise, sans ambiguïté ;
+ * 3. compte manuel du foyer (non relié, non archivé) de même fin d'IBAN et même devise, sans
+ *    ambiguïté : les opérations importées par CSV y restent et ne seront pas doublées.
+ * Sinon null : un nouveau compte sera créé.
+ */
+export function matchExistingAccount(
+  a: Pick<ProviderAccount, 'stableKey' | 'ibanLast4' | 'currency' | 'externalId'>,
+  connectionId: string, existing: readonly ExistingAccount[],
+): { id: string; reason: 'meme_compte' | 'renouvellement' | 'compte_manuel' } | null {
+  const mine = existing.filter((e) => e.connectionId === connectionId);
+  const same = mine.find((e) => e.externalId === a.externalId);
+  if (same) return { id: same.id, reason: 'meme_compte' };
+  if (a.stableKey) {
+    const byKey = mine.find((e) => e.stableKey === a.stableKey);
+    if (byKey) return { id: byKey.id, reason: 'renouvellement' };
+  }
+  const unique = (list: readonly ExistingAccount[]) => (list.length === 1 ? list[0]! : null);
+  if (a.ibanLast4) {
+    const byIban = unique(mine.filter((e) => e.ibanLast4 === a.ibanLast4 && e.currency === a.currency && !(a.stableKey && e.stableKey)));
+    if (byIban) return { id: byIban.id, reason: 'renouvellement' };
+    const manual = unique(existing.filter((e) => e.connectionId === null && !e.archived && e.ibanLast4 === a.ibanLast4 && e.currency === a.currency));
+    if (manual) return { id: manual.id, reason: 'compte_manuel' };
+  }
+  return null;
+}
