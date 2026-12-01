@@ -25,7 +25,9 @@ spécificités belges. Les liens sont en fin de document.
 | Point | Ce que dit la documentation | Prise en compte |
 |---|---|---|
 | Authentification de l'application | JWT RS256, en-tête `typ=JWT`, `alg=RS256`, `kid` = identifiant d'application ; `iss=enablebanking.com`, `aud=api.enablebanking.com`, `iat`, `exp` ; durée maximale **24 h** (au-delà : refusé) ; l'exemple utilise 1 h | 1 h, signé côté serveur |
-| Clés RSA | à l'enregistrement, **le navigateur génère la clé privée** et la télécharge (`<identifiant>.pem`) ; option par défaut | la clé reste sur votre poste puis dans les variables du serveur, jamais dans GitHub |
+| Clés RSA | deux méthodes : (a) clé privée générée **sur votre poste** avec OpenSSL et certificat auto-signé ; seul le certificat **public** est envoyé ; (b) clé générée par le navigateur (SubtleCrypto) dans le formulaire, exportée après l'enregistrement. La clé privée ne doit jamais être exposée à un client, partagée ni intégrée à une application installée sur un appareil | méthode (a) recommandée : la clé ne passe par aucun site ; elle reste sur votre poste puis dans les variables du serveur, jamais dans GitHub |
+| Enregistrement de l'application | panneau de contrôle (formulaire) ou `POST https://enablebanking.com/api/applications` (JWT distinct de celui des appels d'API) ; champs : `name`, `certificate`, `environment`, `redirect_urls`, plus **en production** `description`, `gdpr_email`, `privacy_url`, `terms_url` ; réponse : `app_id`, qui devient le `kid` du JWT | enregistrement par le panneau, plus simple ; adresses de politique de confidentialité et de conditions à publier avant la production |
+| Sandbox ou production | une application ne passe pas de l'une à l'autre ; sandbox activée automatiquement ; production « en attente » jusqu'aux formalités contractuelles **ou** jusqu'à ce que vous autorisiez vos propres comptes | deux applications distinctes : « sandbox » puis « personnel » |
 | Consentement | `POST /auth` : `access.valid_until`, `aspsp {name, country}`, `state`, `redirect_url` (doit être enregistrée), `psu_type` ; réponse : `url` vers laquelle rediriger | lecture seule (`balances`, `transactions`), aucune option de paiement |
 | Retour | redirection vers l'adresse enregistrée avec `code` (ou `error`) et `state` ; `POST /sessions {code}` → `session_id` et comptes autorisés ; certaines informations ne sont données qu'une fois | jeton `state` vérifié puis consommé avant l'appel |
 | Comptes, soldes | `GET /accounts/{uid}/details`, `/balances` (types ISO : CLBD, CLAV, ITAV…) | solde comptable de préférence, devise contrôlée |
@@ -114,18 +116,27 @@ données. Un autre membre voit « Connectée par un autre membre du foyer » et 
 
 ## 8. Configuration du portail Enable Banking (sandbox)
 
-1. Créez votre compte sur le panneau de contrôle Enable Banking (connexion par lien envoyé par e-mail). **Aucun moyen de paiement n'est demandé ; si un écran en demande un, arrêtez-vous.**
-2. *API applications* → *Add a new application* : gardez l'environnement **Sandbox** et l'option de clé par défaut ; nom « Amanah Finance (sandbox) » ; adresse de retour `http://localhost:3000/api/banque/retour`.
-3. *Register* : le navigateur télécharge `<identifiant>.pem`. Déplacez-le hors du dépôt (par exemple `~/.amanah/`), droits `600`.
-4. Dans la sandbox, utilisez la banque « Mock ASPSP » et ses données fictives.
+1. Ouvrez le panneau de contrôle Enable Banking et saisissez votre e-mail : le compte se crée par un lien à usage unique. **Aucun moyen de paiement n'est demandé ; si un écran en demande un, arrêtez-vous.**
+2. Générez la clé et le certificat **sur votre poste**, hors du dossier du projet et de tout dossier synchronisé :
+   ```bash
+   mkdir -p ~/.amanah && cd ~/.amanah
+   openssl genrsa -out eb-sandbox.key 4096
+   openssl req -new -x509 -days 730 -key eb-sandbox.key -out eb-sandbox.crt -subj "/CN=Amanah Finance sandbox"
+   chmod 600 eb-sandbox.key
+   ```
+   Sous Windows, OpenSSL est fourni avec Git (« Git Bash ») : mêmes commandes, dossier `C:\Users\<vous>\.amanah`.
+3. Formulaire d'enregistrement : environnement **SANDBOX**, nom « Amanah Finance (sandbox) », adresse de retour `http://localhost:3000/api/banque/retour`, certificat : **`eb-sandbox.crt` uniquement** (jamais le `.key`).
+4. Notez l'`app_id` affiché : c'est `ENABLE_BANKING_APP_ID`. L'application sandbox est activée automatiquement ; utilisez la banque « Mock ASPSP ».
 5. Dans `apps/web/.env.local` (ignoré par Git ; vérifiez avec `git check-ignore apps/web/.env.local`) :
    ```
    ENABLE_BANKING_ENV=sandbox
-   ENABLE_BANKING_APP_ID=<identifiant>
-   ENABLE_BANKING_PRIVATE_KEY_B64=<résultat de : base64 < ~/.amanah/<identifiant>.pem | tr -d '\n'>
+   ENABLE_BANKING_APP_ID=<app_id>
+   ENABLE_BANKING_PRIVATE_KEY_B64=<résultat de : base64 < ~/.amanah/eb-sandbox.key | tr -d '\n'>
    ENABLE_BANKING_REDIRECT_URL=http://localhost:3000/api/banque/retour
    ```
 6. Lancez l'application en mode réel avec Supabase local (`docs/DEPLOIEMENT.md`), puis Comptes → Connecter une banque → Mock ASPSP.
+
+Variante : laisser le formulaire générer la clé dans le navigateur ; le fichier exporté après l'enregistrement se range et s'encode de la même façon.
 
 ## 9. Coûts et limites
 
@@ -141,6 +152,7 @@ données. Un autre membre voit « Connectée par un autre membre du foyer » et 
 
 ## Sources
 
+- Enregistrement de l'application et certificat : https://enablebanking.com/docs/api/reference/#certificate-upload-and-application-registration
 - Guide de démarrage : https://enablebanking.com/docs/api/quick-start
 - Référence de l'API : https://enablebanking.com/docs/api/latest/
 - Comptes liés (mode restreint) : https://enablebanking.com/docs/api/linked-accounts/

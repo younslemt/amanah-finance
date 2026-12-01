@@ -33,31 +33,42 @@ Le mode réel n'est **jamais** déployé sur l'adresse de la démonstration : la
 1. Ouvrez le panneau de contrôle Enable Banking et saisissez votre adresse e-mail : le compte est créé à la première connexion, par un lien à usage unique reçu par e-mail.
 2. Aucun moyen de paiement n'est nécessaire. **Si un écran en demande un, arrêtez-vous.**
 
-## 3. Enregistrer Amanah Finance
+## 3. Préparer ce que la production exige
 
-1. *API applications* → *Add a new application*.
-2. Environnement : **Production**. Option de clé : celle proposée par défaut.
-3. Nom : « Amanah Finance (personnel) » (vous le verrez à l'autorisation).
-4. Adresse de retour : celle du § 1 (A ou B), à l'identique.
-5. Politique de confidentialité, conditions, e-mail de protection des données : non vérifiés en mode restreint ; indiquez l'adresse de l'application et votre e-mail.
-6. *Register* : l'application est créée « Inactive ».
+L'enregistrement d'une application de **production** demande, en plus du nom, du certificat et de l'adresse de retour : une **description**, un **e-mail de protection des données**, l'adresse d'une **politique de confidentialité** et celle de **conditions d'utilisation**.
 
-## 4. Générer et ranger la clé
+Amanah Finance n'a pas encore ces deux pages publiques. Elles sont à rédiger et valider par vous (je ne les invente pas), puis à publier sur l'adresse privée du § 1 (option B), par exemple `/confidentialite` et `/conditions`.
 
-1. À l'enregistrement, **votre navigateur génère la clé privée** et la télécharge : `<identifiant>.pem`.
-2. Déplacez-la immédiatement hors du dossier du projet et hors de tout dossier synchronisé (OneDrive, iCloud, Dropbox) :
-   - Windows : `C:\Users\<vous>\.amanah\<identifiant>.pem`, puis clic droit → Propriétés → Sécurité : accès à votre seul compte.
-   - Mac / Linux : `~/.amanah/<identifiant>.pem`, puis `chmod 600`.
-3. Ne l'envoyez jamais par e-mail, chat, ticket, capture d'écran — ni à moi.
+## 4. Générer la clé sur votre poste
 
-## 5. Configurer les secrets sans les exposer
+```bash
+mkdir -p ~/.amanah && cd ~/.amanah
+openssl genrsa -out eb-perso.key 4096
+openssl req -new -x509 -days 730 -key eb-perso.key -out eb-perso.crt -subj "/CN=Amanah Finance personnel"
+chmod 600 eb-perso.key
+```
+
+- Windows : mêmes commandes dans « Git Bash » (OpenSSL est fourni avec Git), dossier `C:\Users\<vous>\.amanah` ; puis clic droit sur `eb-perso.key` → Propriétés → Sécurité : accès à votre seul compte.
+- Ce dossier ne doit pas être synchronisé (OneDrive, iCloud, Dropbox).
+- `eb-perso.crt` est **public** : c'est le seul fichier envoyé à Enable Banking.
+- `eb-perso.key` est **secret** : jamais par e-mail, chat, ticket ni capture — ni à moi.
+
+## 5. Enregistrer Amanah Finance (production)
+
+1. Panneau de contrôle → formulaire d'enregistrement d'application.
+2. Environnement : **PRODUCTION** (une application ne peut pas passer de sandbox à production).
+3. Nom « Amanah Finance (personnel) », description courte, adresse de retour du § 1 à l'identique, e-mail de protection des données, adresses des deux pages du § 3.
+4. Certificat : `eb-perso.crt`.
+5. Notez l'`app_id` : c'est `ENABLE_BANKING_APP_ID`. L'application est **en attente** : elle ne s'active que lorsque vous liez vos propres comptes (§ 7) ou après un contrat.
+
+## 6. Configurer les secrets sans les exposer
 
 **A. Sur votre PC** — fichier `apps/web/.env.local` (ignoré par Git), en plus des variables Supabase du mode réel décrites dans `docs/DEPLOIEMENT.md` :
 
 ```
 NEXT_PUBLIC_APP_MODE=live
 ENABLE_BANKING_ENV=production
-ENABLE_BANKING_APP_ID=<identifiant>
+ENABLE_BANKING_APP_ID=<app_id>
 ENABLE_BANKING_PRIVATE_KEY_B64=<clé encodée, voir ci-dessous>
 ENABLE_BANKING_REDIRECT_URL=https://localhost:3000/api/banque/retour
 ENABLE_BANKING_ALLOWED_EMAILS=<votre e-mail de connexion à Amanah Finance>
@@ -65,8 +76,8 @@ ENABLE_BANKING_CONSENT_DAYS=90
 ```
 
 Encoder la clé (le résultat va dans le fichier, nulle part ailleurs) :
-- Windows PowerShell : `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\.amanah\<identifiant>.pem")) | Set-Clipboard`
-- Mac / Linux : `base64 < ~/.amanah/<identifiant>.pem | tr -d '\n'`
+- Windows PowerShell : `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\.amanah\eb-perso.key")) | Set-Clipboard`
+- Mac / Linux / Git Bash : `base64 < ~/.amanah/eb-perso.key | tr -d '\n'`
 
 Contrôles avant de lancer : `git check-ignore apps/web/.env.local` doit afficher le chemin ; `git status` ne doit pas lister ce fichier.
 
@@ -74,7 +85,7 @@ Contrôles avant de lancer : `git check-ignore apps/web/.env.local` doit affiche
 
 La liste `ENABLE_BANKING_ALLOWED_EMAILS` est obligatoire en production : personne d'autre que vous ne peut utiliser le connecteur.
 
-## 6. Lier puis autoriser votre compte Crelan
+## 7. Lier puis autoriser votre compte Crelan
 
 1. Panneau de contrôle → votre application → **Activate by linking accounts**.
 2. Choisissez **Crelan**, acceptez les conditions d'utilisation d'Enable Banking.
@@ -85,7 +96,7 @@ La liste `ENABLE_BANKING_ALLOWED_EMAILS` est obligatoire en production : personn
 7. Choisissez Crelan, cochez l'accord, « Continuer vers ma banque », autorisez chez Crelan, revenez.
 8. La connexion apparaît avec la mention « Connexion réelle » et le statut « Active ».
 
-## 7. Vérifier que les données correspondent à Crelan
+## 8. Vérifier que les données correspondent à Crelan
 
 | Contrôle | Comment | Écart normal |
 |---|---|---|
@@ -99,18 +110,18 @@ La liste `ENABLE_BANKING_ALLOWED_EMAILS` est obligatoire en production : personn
 
 Signalez-moi tout écart avec un exemple **sans montant ni libellé réel** (par exemple « solde différent sur le compte …1234 »).
 
-## 8. Révoquer immédiatement l'accès
+## 9. Révoquer immédiatement l'accès
 
 Dans cet ordre, l'un suffit à couper l'accès, les suivants le confirment :
 1. Amanah Finance → la connexion Crelan → **Déconnecter la banque** (ferme la session chez Enable Banking et, si possible, le consentement chez Crelan).
 2. `enablebanking.com/data-sharing-consents` : vérifiez qu'aucun accès ne reste actif.
 3. Application Crelan : gestion des accès accordés à des tiers (emplacement exact non documenté publiquement).
 4. Pour effacer : « Supprimer les données de cette banque » dans Amanah Finance (vos relevés CSV sont conservés).
-5. Pour tout arrêter : supprimez l'application dans le panneau de contrôle Enable Banking et effacez le fichier `.pem`.
+5. Pour tout arrêter : supprimez l'application dans le panneau de contrôle Enable Banking et effacez `eb-perso.key`.
 
-**En cas de doute sur la clé** (fichier copié, partagé, perdu) : supprimez l'application dans le panneau de contrôle (la clé devient inutilisable), puis recommencez au § 3.
+**En cas de doute sur la clé** (fichier copié, partagé, perdu) : supprimez l'application dans le panneau de contrôle (la clé devient inutilisable), puis recommencez au § 4.
 
-## 9. Ensuite : l'iPhone, puis les autres banques belges
+## 10. Ensuite : l'iPhone, puis les autres banques belges
 
 - Pour ouvrir Amanah Finance sur l'iPhone, sélectionner Crelan et retrouver vos soldes et opérations, il faut l'option **B** (déploiement privé en mode réel) : à autoriser séparément, puis installation sur l'écran d'accueil comme pour la démo.
 - Les autres banques belges proposées par Enable Banking passent par le même connecteur ; chacune doit aussi être liée dans le panneau tant que l'application reste en mode restreint.
