@@ -1,5 +1,5 @@
 import 'server-only';
-import { decodeCsvBytes, detectCsvProfile, previewCsvImport, type ImportPreview } from '@amanah/banking';
+import { decodeCsvBytes, detectCsvProfile, dropOverlap, overlapCounts, previewCsvImport, type ImportPreview, type NormalizedTransaction, type ProviderTransaction } from '@amanah/banking';
 import type { CategorizationRule } from '@amanah/engines';
 import type { SessionContext } from './session.ts';
 import { checkCsvText, isProfileId, type ProfileId } from '../import-preview.ts';
@@ -10,7 +10,7 @@ import { checkCsvText, isProfileId, type ProfileId } from '../import-preview.ts'
  * Rien n'est écrit. Le texte du fichier n'est jamais conservé.
  */
 export async function prepareImport(ctx: SessionContext, input: { accountId: string; profile: string; text: string }):
-  Promise<{ ok: true; preview: ImportPreview; profile: ProfileId } | { ok: false; message: string; field?: string }> {
+  Promise<{ ok: true; preview: ImportPreview; profile: ProfileId; payload: NormalizedTransaction[] } | { ok: false; message: string; field?: string }> {
   const textError = checkCsvText(input.text);
   if (textError) return { ok: false, message: textError, field: 'file' };
 
@@ -31,18 +31,29 @@ export async function prepareImport(ctx: SessionContext, input: { accountId: str
   const draft = previewCsvImport(input.text, profile, rules);
   const dates = draft.toInsert.map((t) => t.bookedOn).sort();
   const existing = new Set<string>();
+  const fromBank: Array<Pick<ProviderTransaction, 'bookedOn' | 'amountCents'>> = [];
   if (dates.length) {
     const PAGE = 1000;
     for (let from = 0; ; from += PAGE) {
-      const { data, error } = await ctx.supabase.from('transactions').select('dedupe_hash')
+      const { data, error } = await ctx.supabase.from('transactions').select('dedupe_hash, source, booked_on, amount_cents')
         .eq('account_id', input.accountId).gte('booked_on', dates[0]).lte('booked_on', dates[dates.length - 1])
         .order('id').range(from, from + PAGE - 1);
       if (error) throw error;
-      for (const r of data ?? []) existing.add(r.dedupe_hash as string);
+      for (const r of data ?? []) {
+        existing.add(r.dedupe_hash as string);
+        if (r.source === 'enable_banking') fromBank.push({ bookedOn: r.booked_on as ProviderTransaction['bookedOn'], amountCents: Number(r.amount_cents) as ProviderTransaction['amountCents'] });
+      }
       if (!data || data.length < PAGE) break;
     }
   }
-  return { ok: true, preview: existing.size ? previewCsvImport(input.text, profile, rules, existing) : draft, profile };
+  const preview = existing.size ? previewCsvImport(input.text, profile, rules, existing) : draft;
+  // Envoyé à la base : nouvelles lignes et doublons connus (la base les écarte et les compte)
+  if (fromBank.length === 0) return { ok: true, preview, profile, payload: [...preview.toInsert, ...preview.duplicates] };
+  // Compte relié à la banque : une ligne du relevé déjà reçue par l'API (même date, même montant)
+  // n'est jamais importée une seconde fois, même si son libellé diffère.
+  const { fresh, overlaps } = dropOverlap(preview.toInsert, overlapCounts(fromBank));
+  // Les lignes déjà reçues par la banque sont affichées comme doublons mais jamais envoyées
+  return { ok: true, preview: { ...preview, toInsert: fresh, duplicates: [...preview.duplicates, ...overlaps] }, profile, payload: [...fresh, ...preview.duplicates] };
 }
 
 export async function readCsvFile(file: File): Promise<string> {

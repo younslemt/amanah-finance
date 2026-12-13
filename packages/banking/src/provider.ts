@@ -14,6 +14,8 @@ export interface Institution {
   name: string;
   bic?: string;
   country: Country;
+  /** Durée maximale de consentement acceptée par la banque (jours), si le fournisseur la publie. */
+  maxConsentDays?: number;
 }
 
 export interface StartConsentInput {
@@ -46,6 +48,11 @@ export interface ProviderAccount {
   currency: Currency;
   ibanLast4?: string;
   balanceCents?: Cents;
+  /**
+   * Identité stable du compte d'une autorisation à l'autre (empreinte fournie par l'agrégateur,
+   * jamais l'IBAN). Permet de renouveler un accès sans dupliquer les comptes.
+   */
+  stableKey?: string;
 }
 
 export interface ProviderTransaction {
