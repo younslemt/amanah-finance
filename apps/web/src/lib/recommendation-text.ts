@@ -21,6 +21,11 @@ export const RULE_TITLE: Record<Recommendation['ruleId'], string> = {
   R7: 'Projet en retard',
 };
 
+/** Titre d'une recommandation : R4 sans capacité déclarée invite à la confirmer, sans rien répartir. */
+export function recommendationTitle(r: Pick<Recommendation, 'ruleId' | 'finding'>): string {
+  return r.finding.code === 'capacity_to_confirm' ? 'Capacité d’épargne à confirmer' : RULE_TITLE[r.ruleId];
+}
+
 const n = (v: unknown) => Number(v);
 const cat = (v: unknown) => categoryLabel(String(v)).toLowerCase();
 const dmy = (v: unknown) => String(v).split('-').reverse().join('/');
@@ -33,7 +38,11 @@ export function findingText(r: Recommendation): string {
     case 'spending_exceeds_income': return `Sur ${p.of} mois, ${p.months} se sont terminés en négatif. En moyenne (médiane), il manque ${formatCents(n(p.deficitCents), { round: true })} par mois.`;
     case 'reserve_below_target': return `Votre réserve couvre ${months(p.monthsCovered)} de dépenses essentielles, pour un objectif de ${p.targetMonths} mois.`;
     case 'budget_overrun_repeated': return `Le budget « ${categoryLabel(String(p.category))} » a été dépassé ${p.overMonths} mois sur ${p.of}.`;
-    case 'unallocated_capacity': return `Votre capacité d’épargne estimée est de ${formatCents(n(p.capacityCents), { round: true })} par mois ; ${formatCents(n(p.freeCents), { round: true })} ne sont affectés à aucun projet.`;
+    case 'unallocated_capacity': {
+      const extra = n(p.potentialCents) > 0 ? ` Vos relevés laissent penser que vous pourriez épargner davantage (environ ${formatCents(n(p.potentialCents), { round: true })} de plus par mois) : c’est à confirmer, ce montant n’est pas compté ici.` : '';
+      return `Vous avez déclaré pouvoir épargner ${formatCents(n(p.capacityCents), { round: true })} par mois. ${formatCents(n(p.committedCents), { round: true })} sont prévus pour vos projets ; ${formatCents(n(p.freeCents), { round: true })} ne sont affectés à aucun projet.${extra}`;
+    }
+    case 'capacity_to_confirm': return `Vous n’avez pas encore déclaré votre capacité d’épargne. Sur vos ${p.months} derniers mois complets, vos relevés laissent penser qu’environ ${formatCents(n(p.estimatedCents), { round: true })} par mois pourraient être épargnés. Ce n’est qu’une estimation : elle n’est répartie entre vos projets que si vous la confirmez.`;
     case 'spending_concentration': return `La catégorie « ${categoryLabel(String(p.category))} » représente ${formatPermille(n(p.sharePermille))} de vos dépenses courantes.`;
     case 'goal_late': {
       const when = p.overdue ? `La date souhaitée (${dmy(p.targetDate)}) est dépassée` : `La date souhaitée (${dmy(p.targetDate)}) ne sera pas tenue au rythme actuel`;
@@ -53,6 +62,7 @@ export function proposalText(r: Recommendation): string {
     case 'rebuild_reserve': return `Mettre de côté ${formatCents(n(p.monthlyCents), { round: true })} par mois pendant ${p.months} mois pour atteindre votre réserve cible.`;
     case 'reduce_or_adjust_budget': return `Réduire ce poste d’environ ${formatCents(n(p.overrunCents), { round: true })} par mois, ou fixer un budget réaliste (dépense habituelle : ${formatCents(n(p.realisticLimitCents), { round: true })}).`;
     case 'allocate_to_goals': return `Affecter ${formatCents(n(p.allocatedCents), { round: true })} par mois à ${p.goals} projet(s) qui en ont besoin.`;
+    case 'declare_capacity': return 'Indiquer le montant que vous pouvez réellement épargner chaque mois, en tenant compte des dépenses irrégulières que vos relevés ne montrent pas.';
     case 'create_goal': return `Donner une destination à ces ${formatCents(n(p.freeCents), { round: true })} : réserve, projet ou épargne de long terme.`;
     case 'test_reduction': return `Tester une réduction de ${formatPermille(n(p.cutPermille))} sur « ${categoryLabel(String(p.category))} », soit ${formatCents(n(p.cutCents), { round: true })} par mois.`;
     case 'catch_up_goal': {
@@ -76,7 +86,8 @@ export function impactText(r: Recommendation): string | null {
 const DATA_LABEL: Record<string, string> = {
   complete_months: 'Mois complets disponibles',
   observed_capacity: 'Capacité d’épargne observée',
-  estimated_capacity: 'Capacité d’épargne estimée',
+  estimated_capacity: 'Capacité estimée d’après vos relevés (à confirmer)',
+  declared_capacity: 'Capacité d’épargne déclarée',
   deficit_months: 'Mois en négatif (3 derniers)',
   largest_category: 'Premier poste de dépense',
   reserve_balance: 'Comptes de réserve',
@@ -85,7 +96,7 @@ const DATA_LABEL: Record<string, string> = {
   budget_limit: 'Budget mensuel',
   median_spent: 'Dépense habituelle (médiane)',
   average_overrun: 'Dépassement moyen',
-  committed_to_goals: 'Déjà affecté à vos projets',
+  committed_to_goals: 'Montants mensuels prévus pour vos projets',
   category_median: 'Dépense mensuelle (médiane)',
   share_of_spending: 'Part des dépenses courantes',
   subscription: 'Abonnement',
@@ -99,7 +110,7 @@ const DATA_LABEL: Record<string, string> = {
 const SOURCE_LABEL = (s: string) => {
   const m = /^analysis_(\d+)_months$/.exec(s);
   if (m) return `vos opérations des ${m[1]} derniers mois complets`;
-  return ({ transactions: 'vos opérations', reserve_accounts: 'vos comptes de réserve', budget: 'vos budgets', goals: 'vos projets', recurring_detection: 'détection des opérations récurrentes', goal: 'votre projet', goal_allocations: 'vos mises de côté', goal_declared_pace: 'votre capacité mensuelle déclarée', goal_observed_pace: 'vos mises de côté des 3 derniers mois' } as Record<string, string>)[s] ?? s;
+  return ({ transactions: 'vos opérations', reserve_accounts: 'vos comptes de réserve', budget: 'vos budgets', goals: 'vos projets', recurring_detection: 'détection des opérations récurrentes', goal: 'votre projet', goal_allocations: 'vos mises de côté', goal_declared_pace: 'votre capacité mensuelle déclarée', goal_observed_pace: 'vos mises de côté des 3 derniers mois', household_declaration: 'votre déclaration', savings_plan: 'votre plan d’épargne' } as Record<string, string>)[s] ?? s;
 };
 
 export function dataLine(d: DataPoint): { label: string; value: string; source: string } {
@@ -125,6 +136,7 @@ export const ACTION_LABEL: Record<string, string> = {
   reserve_goal: 'Planifier ma réserve',
   goals: 'Voir mes projets',
   open_goal: 'Ouvrir le projet',
+  savings_plan: 'Indiquer ma capacité d’épargne',
 };
 
 /** Mention réglementaire affichée avec les recommandations. */

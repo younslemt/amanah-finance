@@ -1,3 +1,5 @@
+import { CapacityLedgerList, capacitySynthesis } from '@/components/finance/capacity-ledger';
+import { ZakatComparisonBlock } from '@/components/finance/zakat-comparison';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { CalendarEvent, Suggestion } from '@amanah/engines';
@@ -37,7 +39,7 @@ export function AmanahHero({ v, analytic, categoryName, chart }: {
   const s = v.situation;
   const month = formatMonth(s.month);
   return (
-    <section aria-labelledby="titre-situation" className="pattern-khatam -mx-4 bg-primary-900 px-5 py-6 text-ivory sm:mx-0 sm:rounded-2xl md:px-7 lg:col-span-2" data-testid="ma-situation" data-block="situation">
+    <section aria-labelledby="titre-situation" className="pattern-khatam -mx-4 bg-primary-900 px-5 py-6 text-ivory sm:mx-0 sm:rounded-2xl md:px-7 lg:col-span-2" data-testid="ma-situation" data-block="situation" data-income={s.incomeCents} data-expense={s.expenseCents}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 id="titre-situation" className="text-xl font-semibold text-ivory">Mon Amanah</h2>
         <span className="text-xs text-primary-100">Ma situation financière</span>
@@ -76,37 +78,15 @@ export function AmanahHero({ v, analytic, categoryName, chart }: {
 }
 
 /**
- * Épargne : trois montants de natures différentes, affichés sans aucun calcul supplémentaire.
- * - excédent mensuel observé : constat sur les mois complets (analyse) ;
- * - capacité d'épargne retenue pour le plan : ce que le plan d'épargne répartit entre les projets ;
- * - capacité d'épargne non affectée : la part de cette capacité qui n'est encore affectée à aucun projet.
- * Ils ne s'additionnent pas : la part non affectée est comprise dans la capacité retenue.
+ * Épargne : registre de capacité (mêmes définitions que le plan, les projets et les recommandations).
+ * L'excédent observé n'est jamais présenté comme disponible ; le potentiel est « à confirmer ».
  */
 function SavingsBox({ v }: { v: HomeView }) {
-  const { capacity: cap, observedSurplus: obs } = v.situation;
-  const perMonth = (c: number) => `${formatCents(c, { round: true })} / mois`;
-  const sourceLabel = cap.source === 'declared' ? 'déclarée par vous' : cap.source === 'estimated' ? 'estimée à partir de vos relevés' : 'non renseignée';
+  const c = v.situation.capacity;
   return (
-    <div className="mt-4 rounded-md border-l-2 border-accent-500 bg-ivory/10 px-3 py-2.5" data-testid="capacite-disponible" data-source={cap.source}>
-      <dl className="space-y-1.5 text-sm">
-        <div className="flex flex-wrap justify-between gap-x-3" data-testid="excedent-observe">
-          <dt className="text-primary-100">Excédent mensuel observé</dt>
-          <dd className="tabular font-semibold">{obs.sufficient && obs.cents !== null ? (obs.cents >= 0 ? perMonth(obs.cents) : `déficit de ${perMonth(-obs.cents)}`) : 'données insuffisantes'}</dd>
-        </div>
-        <div className="flex flex-wrap justify-between gap-x-3" data-testid="capacite-retenue">
-          <dt className="text-primary-100">Capacité d’épargne retenue pour le plan <span className="text-xs">({sourceLabel})</span></dt>
-          <dd className="tabular font-semibold">{cap.retainedCents === null ? <Link href="/budget/plan-epargne" className="text-ivory underline underline-offset-4">Indiquer ma capacité</Link> : perMonth(cap.retainedCents)}</dd>
-        </div>
-        <div className="flex flex-wrap justify-between gap-x-3" data-testid="capacite-non-affectee">
-          <dt className="text-primary-100">Capacité d’épargne non affectée</dt>
-          <dd className="tabular font-semibold">{cap.availableCents === null ? '—' : perMonth(cap.availableCents)}</dd>
-        </div>
-      </dl>
-      <p className="mt-2 text-xs text-primary-100" data-testid="synthese">
-        {obs.sufficient
-          ? `L’excédent observé est un constat sur vos ${obs.months} derniers mois complets. La capacité retenue est ce que votre plan d’épargne répartit entre vos projets ; la part non affectée en fait partie. Ces montants ne s’additionnent pas et ne s’ajoutent pas à votre solde : ils décrivent ce que vous pouvez épargner par mois.`
-          : `Nous disposons de ${obs.months} mois complet(s) d’opérations : importez au moins 3 mois pour connaître votre excédent observé. La capacité retenue est ce que votre plan d’épargne répartit entre vos projets, par mois.`}
-      </p>
+    <div className="mt-4 rounded-md border-l-2 border-accent-500 bg-ivory/10 px-3 py-2.5" data-testid="capacite-disponible" data-source={c.declaredCents === null ? 'unknown' : 'declared'}>
+      <CapacityLedgerList c={c} tone="dark" />
+      <p className="mt-2 text-xs text-primary-100" data-testid="synthese">{capacitySynthesis(c)}</p>
     </div>
   );
 }
@@ -125,7 +105,7 @@ export function CommitmentsBlock({ v, variant, canRecord }: { v: HomeView; varia
     return (
       <ul className={`${card} divide-y divide-mist px-4 text-sm`} data-testid="dashboard-finance-islamique" data-variant="compact">
         <li className="flex justify-between gap-3 py-3" data-testid="zakat-reste" data-complete={z.complete ? 'yes' : 'no'}><Link href="/zakat" className="underline-offset-4 hover:underline">Zakat · restant selon vos déclarations</Link><span className="tabular font-semibold">{remaining ?? 'à compléter'}</span></li>
-        <li className="flex justify-between gap-3 py-3"><Link href="/purification" className="underline-offset-4 hover:underline">Purification · à examiner</Link><span className="tabular font-semibold">{formatCents(purification.pendingCents)}</span></li>
+        <li className="flex justify-between gap-3 py-3"><Link href="/purification" className="underline-offset-4 hover:underline">Purification · intérêts détectés, à examiner</Link><span className="tabular font-semibold">{formatCents(purification.detected.creditedCents)}</span></li>
         <li className="flex justify-between gap-3 py-3"><Link href="/dons" className="underline-offset-4 hover:underline">Solidarité · dons {solidarity.year}</Link><span className="tabular font-semibold">{formatCents(solidarity.totalCents)}</span></li>
       </ul>
     );
@@ -138,29 +118,47 @@ export function CommitmentsBlock({ v, variant, canRecord }: { v: HomeView; varia
           <MethodBadge methodId="M-01, M-02" />
         </div>
         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1" data-testid="zakat-reste" data-complete={z.complete ? 'yes' : 'no'}>
-          <span className="text-sm text-ink-muted">{z.remainingLabel}</span>
+          <span className="text-sm text-ink-muted">{z.remainingLabel}{zakat.calculationAsOf ? ` (calcul du ${formatDate(zakat.calculationAsOf)})` : ''}</span>
           {remaining === null
             ? <span className="text-sm text-ink-muted">Non déterminé tant que le calcul est incomplet</span>
             : <span className="tabular font-display text-2xl font-semibold text-primary-900">{remaining}</span>}
         </div>
-        <dl className="mt-2 space-y-1.5 border-t border-mist pt-2 text-xs">
-          <div className="flex justify-between gap-3" data-testid="zakat-ligne" data-kind="estimated">
-            <dt className="text-ink-muted">Montant estimé{zakat.calculationAsOf ? ` (calcul du ${formatDate(zakat.calculationAsOf)})` : ' (calcul non enregistré)'}{!z.complete ? ` — ${line('estimated').hint.toLowerCase()}` : ''}</dt>
-            <dd className="tabular whitespace-nowrap font-semibold">{line('estimated').cents === null ? 'à compléter' : formatCents(line('estimated').cents!)}</dd>
-          </div>
-          <div className="flex justify-between gap-3" data-testid="zakat-ligne" data-kind="declared">
-            <dt className="text-ink-muted">Contributions déclarées{line('bank_matched').cents ? ` (dont ${formatCents(line('bank_matched').cents!)} rapprochées)` : ''}</dt>
-            <dd className="tabular whitespace-nowrap font-semibold">{line('declared').cents ? `− ${formatCents(line('declared').cents!)}` : formatCents(0)}</dd>
-          </div>
-        </dl>
+        <div className="mt-2 border-t border-mist pt-2 text-xs">
+          <ZakatComparisonBlock c={zakat.comparison} view={z} />
+        </div>
         <Link href="/zakat" className="mt-3 inline-flex min-h-11 items-center rounded-lg bg-primary-700 px-4 text-sm font-semibold text-white hover:bg-primary-800">Accéder au calcul</Link>
       </article>
       <div className="grid grid-cols-2 gap-3">
-        <article className={`${card} p-4`} data-testid="purification-accueil">
-          <h3 className="font-sans text-sm font-semibold">Purification</h3>
-          <p className="tabular mt-1 text-xl font-semibold">{formatCents(purification.pendingCents)}</p>
-          <p className="text-xs text-ink-muted">{purification.pendingCount === 0 ? 'Aucun intérêt à examiner' : purification.pendingCount === 1 ? '1 intérêt à examiner' : `${purification.pendingCount} intérêts à examiner`}</p>
-          <div className="mt-2"><MethodBadge methodId="M-03" /></div>
+        <article className={`${card} col-span-2 p-4`} data-testid="purification-accueil">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-sans text-sm font-semibold">Purification</h3>
+            <MethodBadge methodId="M-03" />
+          </div>
+          <dl className="mt-2 space-y-1.5 text-xs">
+            <div className="flex justify-between gap-3" data-testid="purification-detectes">
+              <dt className="text-ink-muted">Intérêts détectés, montant net crédité{purification.detected.count ? ` (${purification.detected.count} opération${purification.detected.count > 1 ? 's' : ''} à examiner)` : ''}</dt>
+              <dd className="tabular whitespace-nowrap font-semibold">{formatCents(purification.detected.creditedCents)}</dd>
+            </div>
+            <div className="flex justify-between gap-3" data-testid="purification-a-determiner">
+              <dt className="text-ink-muted">Montant à déterminer{purification.toDetermine.count ? ` (${purification.toDetermine.count} confirmée(s), base de calcul à choisir)` : ' : selon la base de calcul que vous choisirez'}</dt>
+              <dd className="tabular whitespace-nowrap font-semibold">{purification.detected.count + purification.toDetermine.count > 0 ? 'à déterminer' : '—'}</dd>
+            </div>
+            <div className="flex justify-between gap-3" data-testid="purification-confirme">
+              <dt className="text-ink-muted">Montant confirmé à purifier</dt>
+              <dd className="tabular whitespace-nowrap font-semibold">{formatCents(purification.confirmedToPurifyCents)}</dd>
+            </div>
+            <div className="flex justify-between gap-3" data-testid="purification-realisee">
+              <dt className="text-ink-muted">Purification déclarée comme réalisée{purification.purifiedCents === null ? ' (décisions non enregistrables en démonstration)' : ''}</dt>
+              <dd className="tabular whitespace-nowrap font-semibold">{purification.purifiedCents === null ? '—' : formatCents(purification.purifiedCents)}</dd>
+            </div>
+            {purification.declaredGifts.count ? (
+              <div className="flex justify-between gap-3" data-testid="purification-dons">
+                <dt className="text-ink-muted">Dons de purification déclarés (non rattachés à ces intérêts, non additionnés)</dt>
+                <dd className="tabular whitespace-nowrap font-semibold">{formatCents(purification.declaredGifts.cents)}</dd>
+              </div>
+            ) : null}
+          </dl>
+          <p className="mt-2 text-xs text-ink-muted">Un intérêt détecté n’est pas un montant à purifier : la base (brut ou net) et la confirmation vous appartiennent.</p>
           <Link href="/purification" className="mt-2 inline-block text-xs font-semibold text-primary-800 underline underline-offset-4">Examiner</Link>
         </article>
         <article className={`${card} p-4`} data-testid="solidarite-accueil">

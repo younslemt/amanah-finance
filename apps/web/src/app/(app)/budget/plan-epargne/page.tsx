@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Badge, Card, CardTitle, Notice, PageHeader, Stat } from '@/components/ui';
+import { Badge, Card, CardTitle, Notice, PageHeader } from '@/components/ui';
+import { CapacityLedgerList, capacitySynthesis } from '@/components/finance/capacity-ledger';
 import { ActionForm } from '@/components/forms/action-form';
 import { Field } from '@/components/forms/fields';
 import { getSnapshot } from '@/lib/data';
@@ -13,7 +14,6 @@ export const metadata: Metadata = { title: 'Plan d’épargne des projets' };
 const STATUS = {
   on_track: ['positive', 'À l’heure'], late: ['warning', 'En retard'], underfunded: ['critical', 'Capacité insuffisante'], unplanned: ['neutral', 'Aucun montant prévu'],
 } as const;
-const SOURCE = { declared: 'déclarée par vous', estimated: 'estimée d’après vos opérations', unknown: 'inconnue' } as const;
 const input = (c: number) => (c / 100).toFixed(2).replace('.', ',');
 
 export default async function SavingsPlanPage() {
@@ -26,11 +26,12 @@ export default async function SavingsPlanPage() {
       <PageHeader title="Plan d’épargne des projets" subtitle="Répartir chaque mois votre capacité d’épargne entre vos projets, par priorité." />
       <Notice>Une mise de côté prévue n’est ni une dépense ni un virement : votre argent reste sur vos comptes, et un virement entre vos propres comptes n’est pas compté comme une dépense. Chaque euro de capacité n’est affecté qu’à un seul projet.</Notice>
 
-      <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4" data-testid="synthese-plan">
-        <Card><Stat label="Capacité d’épargne mensuelle" value={p.capacityCents === null ? fr.common.toDetermine : formatCents(p.capacityCents)} hint={SOURCE[p.capacitySource]} /></Card>
-        <Card><Stat label="Affectée aux projets" value={formatCents(p.assignedCents)} /></Card>
-        <Card><Stat label="Restant libre" value={p.freeCents === null ? fr.common.toDetermine : formatCents(Math.max(0, p.freeCents))} tone={p.freeCents !== null && p.freeCents >= 0 ? 'positive' : 'default'} /></Card>
-        <Card><Stat label="Dépassement" value={formatCents(p.overcommittedCents)} tone={p.overcommittedCents > 0 ? 'critical' : 'default'} hint={p.overcommittedCents > 0 ? 'Le plan dépasse votre capacité' : 'Plan équilibré'} /></Card>
+      <div className="mt-4" data-testid="synthese-plan">
+        <Card>
+          <CardTitle>Ma capacité d’épargne</CardTitle>
+          <CapacityLedgerList c={s.capacity} round={false} />
+          <p className="mt-3 text-xs text-ink-muted">{capacitySynthesis(s.capacity)}</p>
+        </Card>
       </div>
       {p.imbalance.overcommitted || p.imbalance.lateGoals > 0 ? (
         <Notice tone="warning" className="mt-3">
@@ -94,7 +95,7 @@ export default async function SavingsPlanPage() {
       {(
         <Card className="mt-4">
           <CardTitle>Ma capacité d’épargne mensuelle</CardTitle>
-          <p className="mb-3 text-sm text-ink-muted">Facultatif : si vous la renseignez, elle remplace l’estimation calculée d’après vos opérations{s.analysis.capacity.estimatedCents !== null ? ` (${formatCents(s.analysis.capacity.estimatedCents)} par mois)` : ''}. Laissez vide pour utiliser l’estimation.</p>
+          <p className="mb-3 text-sm text-ink-muted" data-testid="aide-capacite">Indiquez ce que vous pouvez réellement épargner chaque mois, en tenant compte des dépenses irrégulières que vos relevés ne montrent pas. Seul ce montant est réparti entre vos projets{s.analysis.capacity.estimatedCents !== null && s.analysis.reliability !== 'insufficient' ? ` ; pour information, vos relevés laissent penser qu’environ ${formatCents(s.analysis.capacity.estimatedCents)} par mois pourraient être épargnés, à confirmer par vous` : ''}. Laissez vide si vous ne savez pas encore : rien ne sera réparti.</p>
           <ActionForm action={saveDeclaredCapacity} submitLabel="Enregistrer" testId="form-capacite" className="flex flex-wrap items-end gap-3">
             <Field label="Capacité mensuelle (€)" name="capacity" inputMode="decimal" defaultValue={p.capacitySource === 'declared' && p.capacityCents !== null ? input(p.capacityCents) : ''} />
           </ActionForm>

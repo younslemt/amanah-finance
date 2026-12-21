@@ -198,7 +198,7 @@ export async function saveDeclaredCapacity(_p: FormState, fd: FormData): Promise
   if (!parsed.success) return formError('Vérifiez le montant.', fieldErrorsOf(parsed.error));
   const r = await repo.setDeclaredCapacity(parsed.data.capacity);
   if (!r.ok) return fromRepo(r);
-  return done(parsed.data.capacity === null ? 'Capacité déclarée retirée : l’estimation de l’analyse est utilisée.' : 'Capacité d’épargne mensuelle enregistrée.');
+  return done(parsed.data.capacity === null ? 'Capacité déclarée retirée : rien n’est plus réparti entre vos projets tant que vous n’en indiquez pas une.' : 'Capacité d’épargne mensuelle enregistrée.');
 }
 
 /** Affectation virtuelle (ajout ou retrait) : ni une dépense, ni un virement. */

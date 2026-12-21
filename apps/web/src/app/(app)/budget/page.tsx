@@ -38,7 +38,7 @@ export default async function BudgetPage() {
         <Link href="/budget/optimiser" data-testid="lien-optimiser" className="rounded-lg bg-primary-800 px-4 py-2 font-medium text-ivory hover:bg-primary-700">Optimiser mon budget</Link>
       </nav>
       {s.savingsPlan.lines.length > 0 ? (
-        <p className="mb-3 text-sm text-ink-muted" data-testid="resume-plan">
+        <p className="mb-3 text-sm text-ink-muted" data-testid="resume-plan" data-planned={s.savingsPlan.assignedCents} data-capacity={s.savingsPlan.capacityCents ?? ''}>
           Épargne prévue pour vos projets : {formatCents(s.savingsPlan.assignedCents)} par mois
           {s.savingsPlan.capacityCents !== null ? ` sur une capacité de ${formatCents(s.savingsPlan.capacityCents)}` : ''}
           {s.savingsPlan.overcommittedCents > 0 ? ` — dépassement de ${formatCents(s.savingsPlan.overcommittedCents)}` : ''}. Ces mises de côté ne sont pas des dépenses.
@@ -46,7 +46,7 @@ export default async function BudgetPage() {
       ) : null}
       <div id="ce-mois" />
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-3" data-testid="budget-synthese-mois" data-income={month.incomeCents} data-expense={month.expenseCents}>
         <Card><Stat label="Revenus du mois" value={formatCents(month.incomeCents)} tone="positive" /></Card>
         <Card><Stat label="Dépenses du mois" value={formatCents(month.expenseCents)} /></Card>
         <Card><Stat label="Solde du mois" value={formatCents(month.netCents)} tone={month.netCents < 0 ? 'critical' : 'default'} /></Card>

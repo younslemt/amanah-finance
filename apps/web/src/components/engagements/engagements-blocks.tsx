@@ -1,3 +1,4 @@
+import { ZakatComparisonBlock } from '@/components/finance/zakat-comparison';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { formatCents, formatDate } from '@/lib/format';
@@ -51,6 +52,7 @@ export function ZakatEngagement({ z, actions }: { z: EngagementsView['zakat']; a
         </div>
       </dl>
       <ZakatStatusList view={z.view} lines={z.lines} title={null} />
+      <div className="mt-3"><ZakatComparisonBlock c={z.comparison} view={z.view} contributions={false} /></div>
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
         <Link href={actions.zakat.href} className={primary} data-testid="lien-calcul-zakat">{actions.zakat.label}</Link>
         {actions.zakatHistory ? (

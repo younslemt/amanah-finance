@@ -21,7 +21,7 @@ import { allocateToGoal, chooseStrategy, setGoalLifecycle, updateGoal } from '..
 export const metadata: Metadata = { title: 'Projet' };
 
 const tone = { achieved: 'positive', on_track: 'positive', behind: 'warning', overdue: 'critical', to_determine: 'neutral' } as const;
-const SOURCE = { declared: 'déclarée par vous', estimated: 'estimée d’après vos opérations', unknown: 'inconnue' } as const;
+const SOURCE = { declared: 'déclarée par vous', unknown: 'non déclarée : rien n’est réparti' } as const;
 type ScenarioQuery = { s1?: string; s2?: string; s3?: string; cree?: string };
 
 /** Mensualités saisies pour la comparaison (3 au plus) ; illisibles = ignorées et signalées. */
@@ -187,9 +187,9 @@ export default async function GoalPage({ params, searchParams }: { params: Promi
         <span id="simuler" className="block scroll-mt-20" />
         <CardTitle>3. Simuler {journey.done.simulate ? <Badge tone="positive">Stratégie : {formatCents(goal.strategy!.monthlyCents)} / mois</Badge> : null}</CardTitle>
         <p className="-mt-1 mb-3 text-sm text-ink-muted">{t.stepHelp.simulate} Une simulation n’est jamais une économie réalisée.</p>
-        <dl className="mb-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg bg-mist p-3 text-sm md:grid-cols-3" data-testid="capacite-projet">
-          <div><dt className="text-ink-muted">Capacité d’épargne</dt><dd className="font-medium">{cap.capacityCents === null ? fr.common.toDetermine : formatCents(cap.capacityCents)} <span className="text-xs font-normal text-ink-muted">({SOURCE[cap.capacitySource]})</span></dd></div>
-          <div><dt className="text-ink-muted">Capacité estimée (analyse)</dt><dd className="font-medium">{s.analysis.capacity.estimatedCents === null ? fr.common.toDetermine : formatCents(s.analysis.capacity.estimatedCents)}</dd></div>
+        <dl className="mb-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg bg-mist p-3 text-sm md:grid-cols-3" data-testid="capacite-projet" data-available={cap.availableCents ?? ''} data-engaged={cap.engagedByOthersCents}>
+          <div><dt className="text-ink-muted">Capacité d’épargne déclarée</dt><dd className="font-medium">{cap.capacityCents === null ? fr.common.toDetermine : formatCents(cap.capacityCents)} <span className="text-xs font-normal text-ink-muted">({SOURCE[cap.capacitySource]})</span></dd></div>
+          <div><dt className="text-ink-muted">Estimation d’après vos relevés (à confirmer, non répartie)</dt><dd className="font-medium">{s.analysis.capacity.estimatedCents === null ? fr.common.toDetermine : formatCents(s.analysis.capacity.estimatedCents)}</dd></div>
           <div><dt className="text-ink-muted">Déjà engagée par vos autres projets</dt><dd className="font-medium">{formatCents(cap.engagedByOthersCents)}</dd></div>
           <div><dt className="text-ink-muted">Disponible pour ce projet</dt><dd className="font-medium">{cap.availableCents === null ? fr.common.toDetermine : formatCents(cap.availableCents)}</dd></div>
           <div><dt className="text-ink-muted">Épargne virtuelle de ce projet</dt><dd className="font-medium">{formatCents(plan.savedCents)}</dd></div>

@@ -183,8 +183,9 @@ test.describe.serial('Sprint 5 — projets de vie', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Plan d’épargne des projets');
     await page.getByTestId('form-capacite').getByLabel('Capacité mensuelle (€)').fill('500');
     await page.getByTestId('form-capacite').getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByTestId('synthese-plan')).toContainText(euros('500,00 €'));
-    await expect(page.getByTestId('synthese-plan')).toContainText('déclarée par vous');
+    const ledger = page.getByTestId('synthese-plan').getByTestId('registre-capacite');
+    await expect(ledger).toHaveAttribute('data-declared', '50000');
+    await expect(page.getByTestId('synthese-plan').getByTestId('capacite-declaree')).toContainText(euros('500,00 €'));
 
     // Montants prévus : Études 100 €, Omra 150 €, Aïd 50 € → 300 € affectés, 200 € libres
     const plan = page.getByTestId('form-plan-epargne');
@@ -192,14 +193,15 @@ test.describe.serial('Sprint 5 — projets de vie', () => {
     await plan.getByLabel('Montant mensuel pour « Omra » (€)').fill('150');
     await plan.getByLabel(/Montant mensuel pour « Aïd al-Adha \d{4} » \(€\)/).fill('50');
     await plan.getByRole('button', { name: 'Enregistrer le plan' }).click();
-    await expect(page.getByTestId('synthese-plan')).toContainText(euros('300,00 €'));
-    await expect(page.getByTestId('synthese-plan')).toContainText(euros('200,00 €'));
-    await expect(page.getByTestId('synthese-plan')).toContainText('Plan équilibré');
+    await expect(ledger).toHaveAttribute('data-planned', '30000');
+    await expect(ledger).toHaveAttribute('data-free', '20000');
+    await expect(page.getByTestId('synthese-plan').getByTestId('capacite-affectee')).toContainText('couverte par votre capacité');
 
     // Dépassement : capacité 200 € pour 300 € prévus, le projet le moins prioritaire n'est pas couvert en entier
     await page.getByTestId('form-capacite').getByLabel('Capacité mensuelle (€)').fill('200');
     await page.getByTestId('form-capacite').getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByTestId('synthese-plan')).toContainText('Le plan dépasse votre capacité');
+    await expect(ledger).toHaveAttribute('data-free', '0');
+    await expect(page.getByTestId('synthese-plan').getByTestId('capacite-affectee')).toContainText('de plus que votre capacité');
     await expect(page.getByTestId('lignes-plan')).toContainText('Capacité insuffisante');
 
     // Priorités modifiables : le premier projet passe en priorité 1

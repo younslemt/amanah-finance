@@ -88,6 +88,12 @@ describe('Mes engagements : modèle de vue', () => {
       paidCents: paid, bankMatchedPaidCents: matched, confirmedPaidCents: 0, provisionCents: null,
     }),
     basis: 'saved', calculationAsOf: '2026-11-09', statusKey: complete ? 'due' : 'to_determine', observation: complete ? 'up_to_date' : 'missing_choices',
+    comparison: {
+      referenceDate: '2026-11-20',
+      saved: { asOf: '2026-11-09', dueCents: complete ? 104_200 : null, status: complete ? 'due' : 'to_determine', assumptionsStored: true },
+      current: { asOf: '2026-11-20', status: null, dueCents: null, incompleteReason: 'missing_choices', assumptions: null },
+      differenceCents: null, ignoredFutureContributions: 0,
+    },
   });
   const c = (id: string, kind: ContributionRow['kind'], cents: number, paidOn: string, extra: Partial<ContributionRow> = {}): ContributionRow =>
     ({ id, owner_id: 'moi', kind, amount_cents: cents, paid_on: paidOn, beneficiary_label: null, ...extra });
