@@ -4,7 +4,7 @@
  */
 import {
   analyzeFinances, recommend, type AnalysisBudget, type AnalysisCategory, type CategoryNature, type FinancialAnalysis, type Recommendation,
-  buildSavingsPlan, calculateZakat, isArchived, computeNetWorth, detectInterest, isPlannable, type SavingsPlan, observedMonthlyPace, planEmergencyFund, planGoal, summarizeMonth,
+  buildSavingsPlan, calculateZakat, capacityLedger, type CapacityLedger, isArchived, computeNetWorth, detectInterest, isPlannable, type SavingsPlan, observedMonthlyPace, planEmergencyFund, planGoal, summarizeMonth,
   type Goal, type GoalAllocation, type GoalPlan, type MetalPrice, type MonthSummary,
   summarizePurification, type PurificationCandidate, type PurificationItem, type PurificationSummary, type Transaction, type WealthSummary, type ZakatAsset, type ZakatLiability,
   type PreparedZakat, type PriceEntry, type ZakatChoices, type ZakatResult, prepareZakat,
@@ -62,6 +62,8 @@ export interface HouseholdSnapshot {
   recommendations: Recommendation[];
   /** Plan d'épargne des projets (Sprint 5). */
   savingsPlan: SavingsPlan;
+  /** Définitions de capacité communes à l'accueil, au plan, aux projets et aux recommandations. */
+  capacity: CapacityLedger;
 }
 
 const LIQUID = new Set(['current', 'savings', 'regulated_savings', 'cash']);
@@ -122,16 +124,22 @@ export function buildSnapshot(data: HouseholdData): HouseholdSnapshot {
     notRecurring: new Set(data.notRecurring ?? []),
     reserveMonths: data.emergencyFundMonths,
   });
+  // Plan d'épargne : répartition de la capacité DÉCLARÉE entre projets, sans double allocation
+  const savingsPlan = buildSavingsPlan({
+    asOf: data.asOf, estimatedCapacityCents: analysis.capacity.estimatedCents,
+    declaredCapacityCents: data.declaredSavingsCapacityCents ?? null, goals, allocations: data.allocations,
+  });
+  const capacity = capacityLedger(savingsPlan, {
+    observedCents: analysis.capacity.observedCents, estimatedCents: analysis.capacity.estimatedCents,
+    monthsUsed: analysis.capacity.monthsUsed, sufficient: analysis.reliability !== 'insufficient',
+  });
   const recommendations = recommend({
     analysis, hidden: new Set(data.hiddenRecommendations ?? []),
     // Projets en pause ou réalisés : hors planification (pas de recommandation de rattrapage)
     goals: goals.filter((g) => isPlannable(g.goal)).map((g) => ({ ...g, paceCents: observedMonthlyPace(data.allocations, g.goal.id, data.asOf) })),
     asOf: data.asOf, allocations: data.allocations,
-  });
-  // Plan d'épargne : répartition de la capacité entre projets, sans double allocation (lot 5.3)
-  const savingsPlan = buildSavingsPlan({
-    asOf: data.asOf, estimatedCapacityCents: analysis.capacity.estimatedCents,
-    declaredCapacityCents: data.declaredSavingsCapacityCents ?? null, goals, allocations: data.allocations,
+    // Même capacité que l'accueil et le plan : déclarée, moins les montants déjà prévus
+    declaredCapacity: { declaredCents: capacity.declaredCents, plannedCents: capacity.plannedCents },
   });
 
   return {
@@ -148,5 +156,6 @@ export function buildSnapshot(data: HouseholdData): HouseholdSnapshot {
     analysis,
     recommendations,
     savingsPlan,
+    capacity,
   };
 }

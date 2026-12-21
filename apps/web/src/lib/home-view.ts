@@ -18,14 +18,14 @@
  */
 import {
   capacityForGoal, goalJourney, isReligiousGoal, zakatSettlements,
-  type CalendarEvent, type JourneyAction, type JourneyStep, type Suggestion, type ZakatAssetKind,
+  type CalendarEvent, type CapacityLedger, type JourneyAction, type JourneyStep, type Suggestion, type ZakatAssetKind,
 } from '@amanah/engines';
 import type { HouseholdData, HouseholdSnapshot } from './snapshot.ts';
 import { toContribution, type CalcSummaryRow, type ContributionRow } from './contributions-view.ts';
 import { resolvePresentation, type Presentation } from './presentation.ts';
 import { zakatStatusView, type ZakatIncompleteReason, type ZakatStatusView } from './zakat-status.ts';
 import { homeActions, type HomeAction, type ZakatObservation } from './home-actions.ts';
-import { ACTION_LABEL, RULE_TITLE } from './recommendation-text.ts';
+import { ACTION_LABEL, recommendationTitle } from './recommendation-text.ts';
 
 export const HOME_LIMITS = { projects: 3, calendar: 4, actions: 3, suggestions: 3 } as const;
 
@@ -40,7 +40,7 @@ export interface HomeViewInput {
   religiousEnabled: boolean;
   layoutPreference: unknown;
   snapshot: HouseholdSnapshot;
-  data: Pick<HouseholdData, 'accounts' | 'transactions' | 'allocations'>;
+  data: Pick<HouseholdData, 'accounts' | 'transactions' | 'allocations' | 'purificationItems'>;
   calendar: readonly CalendarEvent[];
   suggestions: readonly Suggestion[];
   /** Fourni seulement avec consentement (null sinon : rien n'est chargé). */
@@ -67,12 +67,11 @@ export interface HomeView {
     netWorthCents: number; wealthPartial: boolean; balanceCents: number;
     month: string; incomeCents: number; expenseCents: number; netCents: number; savingsRatePermille: number | null;
     /**
-     * Plan d'épargne (`capacityForGoal`) : capacité retenue pour le plan et part non affectée
-     * (null : capacité inconnue). Aucun calcul ici.
+     * Registre de capacité (`capacityLedger`, mêmes définitions que le plan, les projets et les
+     * recommandations) : excédent observé, capacité déclarée, planifiée, affectée, libre, potentiel
+     * à confirmer. Aucun calcul ici.
      */
-    capacity: { retainedCents: number | null; availableCents: number | null; source: 'declared' | 'estimated' | 'unknown' };
-    /** Analyse des mois complets : excédent mensuel observé (constat, pas une ressource en plus). */
-    observedSurplus: { cents: number | null; months: number; sufficient: boolean };
+    capacity: CapacityLedger;
     /** Catégories budgétées du mois (affichage analytique). */
     budgetLines: Array<{ categorySlug: string; spentCents: number; limitCents: number; status: 'ok' | 'warning' | 'over' | 'no_budget' }>;
   };
@@ -83,8 +82,24 @@ export interface HomeView {
       basis: 'saved' | 'live';
       calculationAsOf: string | null;
       statusKey: 'to_determine' | 'below_nisab' | 'hawl_incomplete' | 'due' | null;
+      /** Dernier calcul enregistré et estimation actuelle, côte à côte (jamais fusionnés). */
+      comparison: ZakatComparison;
     };
-    purification: { pendingCount: number; pendingCents: number; toPurifyCents: number; toDetermineCount: number };
+    /**
+     * Purification : notions distinctes, jamais fusionnées en un « montant à purifier ».
+     * - detected : intérêts détectés en attente de décision (montant NET crédité) ;
+     * - toDetermine : confirmés, mais base de calcul non choisie (montant non déterminé) ;
+     * - confirmedToPurifyCents : montants déterminés et confirmés par vous ;
+     * - purifiedCents : purification déclarée comme réalisée (décisions) ;
+     * - declaredGifts : dons de purification déclarés, non rattachés à des intérêts précis.
+     */
+    purification: {
+      detected: { count: number; creditedCents: number };
+      toDetermine: { count: number; creditedCents: number };
+      confirmedToPurifyCents: number;
+      purifiedCents: number | null;
+      declaredGifts: { count: number; cents: number };
+    };
     solidarity: { year: number; totalCents: number; count: number };
   };
   projects: { items: HomeProject[]; activeCount: number };
@@ -117,36 +132,111 @@ const num = (v: number | string) => (typeof v === 'string' ? Number(v) : v);
 
 export type ZakatCommitment = NonNullable<HomeView['commitments']>['zakat'] & { observation: ZakatObservation };
 
+/** Hypothèses de l'estimation actuelle (référentiel provisoire, choix, prix). */
+export interface ZakatAssumptions {
+  rulesetVersion: string;
+  nisabBasis: 'gold' | 'silver' | null;
+  yearBasis: 'lunar' | 'solar' | null;
+  /** Date des prix des métaux utilisés (le plus ancien des deux) ; null : aucun prix. */
+  pricesAsOf: string | null;
+}
+
 /**
- * Statut Zakat de la personne : dernier calcul enregistré et ses contributions, sinon calcul courant.
- * Partagé par l'accueil et la page Mes engagements (une seule source, aucun calcul en double).
+ * Deux montants de Zakat de natures différentes, montrés côte à côte et jamais fusionnés :
+ * - le DERNIER CALCUL ENREGISTRÉ fige les biens, dettes, prix et choix de sa date ; les
+ *   contributions s'y rattachent et le montant restant se calcule par rapport à lui ;
+ * - l'ESTIMATION ACTUELLE recalcule avec les données à la date de référence.
+ * Un écart entre les deux est expliqué, jamais corrigé pour les faire coïncider.
+ */
+export interface ZakatComparison {
+  /** Date de référence (date du jour, ou date simulée en démonstration). */
+  referenceDate: string;
+  saved: null | { asOf: string; dueCents: number | null; status: ZakatResultStatus; assumptionsStored: boolean };
+  current: { asOf: string; status: ZakatResultStatus | null; dueCents: number | null; incompleteReason: ZakatIncompleteReason | null; assumptions: ZakatAssumptions | null };
+  /** Enregistré − actuel, quand les deux sont complets ; 0 : identiques. */
+  differenceCents: number | null;
+  /** Contributions datées après la date de référence : non comptées. */
+  ignoredFutureContributions: number;
+}
+type ZakatResultStatus = 'to_determine' | 'below_nisab' | 'hawl_incomplete' | 'due';
+
+function currentEstimate(s: HouseholdSnapshot): ZakatComparison['current'] {
+  const r = s.zakat.result;
+  let reason: ZakatIncompleteReason | null = null;
+  if (!r) reason = 'missing_choices';
+  else if (r.status === 'to_determine') reason = r.pendingReasons.some((p) => PRICE_REASONS.has(p)) ? 'price_stale' : 'missing_choices';
+  const options = s.zakat.prepared.input?.options;
+  const prices = s.zakat.prepared.input?.prices;
+  const priceDates = [prices?.gold?.asOf, prices?.silver?.asOf].filter((d): d is string => Boolean(d)).sort();
+  return {
+    asOf: s.asOf, status: r?.status ?? null, incompleteReason: reason,
+    // Jamais présenté comme établi si le calcul est incomplet
+    dueCents: !r || reason ? null : r.status === 'due' ? r.dueCents : 0,
+    assumptions: r ? { rulesetVersion: r.rulesetVersion, nisabBasis: r.nisabBasis, yearBasis: options?.yearBasis ?? null, pricesAsOf: priceDates[0] ?? null } : null,
+  };
+}
+
+/**
+ * Statut Zakat de la personne : dernier calcul enregistré et ses contributions, sinon calcul courant ;
+ * l'estimation actuelle est toujours jointe pour comparaison. Partagé par l'accueil, Mes engagements
+ * et la page Zakat (une seule source, aucun calcul en double).
+ * Seules les contributions datées au plus tard à la date de référence sont comptées.
  */
 export function zakatCommitment(s: HouseholdSnapshot, records: ZakatRecords | null): ZakatCommitment {
-  const mine = (records?.calculations ?? []).filter((c) => c.owner_id === records!.userId)
+  const current = currentEstimate(s);
+  const mine = (records?.calculations ?? []).filter((c) => c.owner_id === records!.userId && c.as_of <= s.asOf)
     .slice().sort((a, b) => (a.as_of < b.as_of ? 1 : a.as_of > b.as_of ? -1 : 0))[0];
+  const ownContribs = (records?.contributions ?? []).filter((c) => c.owner_id === records!.userId);
+  const usable = ownContribs.filter((c) => c.paid_on <= s.asOf);
+  const ignored = ownContribs.filter((c) => c.kind === 'zakat' && c.paid_on > s.asOf).length;
   if (mine) {
-    const myContribs = (records!.contributions).filter((c) => c.owner_id === records!.userId).map(toContribution);
     const due = num(mine.zakat_due_cents);
-    const [st] = zakatSettlements([{ id: mine.id, dueCents: due }], myContribs);
+    const [st] = zakatSettlements([{ id: mine.id, dueCents: due }], usable.map(toContribution));
     const complete = mine.status !== 'to_determine';
     const view = zakatStatusView({
       estimate: complete ? { complete: true, dueCents: due } : { complete: false, reason: 'missing_choices' },
       paidCents: st!.paidCents, bankMatchedPaidCents: st!.bankMatchedPaidCents, confirmedPaidCents: st!.confirmedPaidCents,
       provisionCents: null, // aucune provision virtuelle n'existe encore dans les moteurs : rien n'est affiché
     });
-    return { view, basis: 'saved', calculationAsOf: mine.as_of, statusKey: mine.status, observation: complete ? 'up_to_date' : 'missing_choices' };
+    const savedDue = complete ? due : null;
+    const comparison: ZakatComparison = {
+      referenceDate: s.asOf,
+      saved: { asOf: mine.as_of, dueCents: savedDue, status: mine.status, assumptionsStored: !mine.fixture },
+      current,
+      differenceCents: savedDue !== null && current.dueCents !== null ? savedDue - current.dueCents : null,
+      ignoredFutureContributions: ignored,
+    };
+    return { view, basis: 'saved', calculationAsOf: mine.as_of, statusKey: mine.status, comparison, observation: complete ? 'up_to_date' : 'missing_choices' };
   }
-  const r = s.zakat.result;
-  let reason: ZakatIncompleteReason | null = null;
-  if (!r) reason = 'missing_choices';
-  else if (r.status === 'to_determine') reason = r.pendingReasons.some((p) => PRICE_REASONS.has(p)) ? 'price_stale' : 'missing_choices';
+  const reason = current.incompleteReason;
   const view = zakatStatusView({
-    estimate: reason ? { complete: false, reason } : { complete: true, dueCents: r!.dueCents },
+    estimate: reason ? { complete: false, reason } : { complete: true, dueCents: current.dueCents! },
     paidCents: 0, bankMatchedPaidCents: 0, confirmedPaidCents: 0, provisionCents: null,
   });
   return {
-    view, basis: 'live', calculationAsOf: null, statusKey: r?.status ?? null,
+    view, basis: 'live', calculationAsOf: null, statusKey: current.status,
+    comparison: { referenceDate: s.asOf, saved: null, current, differenceCents: null, ignoredFutureContributions: ignored },
     observation: reason === 'price_stale' ? 'price_stale' : reason ? 'missing_choices' : 'up_to_date',
+  };
+}
+
+/** Purification à la date de référence : constats et décisions séparés, sans montant inventé. */
+export function purificationOverview(s: HouseholdSnapshot, data: Pick<HouseholdData, 'purificationItems'>, records: ZakatRecords | null): NonNullable<HomeView['commitments']>['purification'] {
+  const items = data.purificationItems;
+  const gifts = (records?.contributions ?? []).filter((c) => c.owner_id === records!.userId && c.kind === 'purification' && c.paid_on <= s.asOf);
+  const declaredGifts = { count: gifts.length, cents: gifts.reduce((t, c) => t + num(c.amount_cents), 0) };
+  if (!items) {
+    // Démonstration : intérêts détectés dans les relevés, aucune décision enregistrable
+    return {
+      detected: { count: s.purification.candidates.length, creditedCents: s.purification.detectedCreditedCents },
+      toDetermine: { count: 0, creditedCents: 0 }, confirmedToPurifyCents: 0, purifiedCents: null, declaredGifts,
+    };
+  }
+  const sum = s.purification.summary!;
+  return {
+    detected: { count: items.filter((i) => i.status === 'detected').length, creditedCents: sum.detectedCreditedCents },
+    toDetermine: { count: sum.toDetermineCount, creditedCents: sum.toDetermineCreditedCents },
+    confirmedToPurifyCents: sum.toPurifyCents, purifiedCents: sum.purifiedCents, declaredGifts,
   };
 }
 
@@ -192,13 +282,9 @@ export function buildHomeView(input: HomeViewInput): HomeView {
     const year = Number(s.asOf.slice(0, 4));
     const solidarity = (input.zakatRecords?.contributions ?? [])
       .filter((c) => c.owner_id === input.zakatRecords!.userId && ['sadaqah', 'waqf', 'other'].includes(c.kind) && c.paid_on.startsWith(`${year}-`) && c.paid_on <= s.asOf);
-    const p = s.purification;
     commitments = {
-      zakat: { view: z.view, basis: z.basis, calculationAsOf: z.calculationAsOf, statusKey: z.statusKey },
-      purification: {
-        pendingCount: p.candidates.length, pendingCents: p.summary ? p.summary.detectedCreditedCents : p.detectedCreditedCents,
-        toPurifyCents: p.summary?.toPurifyCents ?? 0, toDetermineCount: p.summary?.toDetermineCount ?? 0,
-      },
+      zakat: { view: z.view, basis: z.basis, calculationAsOf: z.calculationAsOf, statusKey: z.statusKey, comparison: z.comparison },
+      purification: purificationOverview(s, data, input.zakatRecords),
       solidarity: { year, totalCents: solidarity.reduce((t, c) => t + num(c.amount_cents), 0), count: solidarity.length },
     };
   }
@@ -244,7 +330,7 @@ export function buildHomeView(input: HomeViewInput): HomeView {
     const isReligious = goalId !== null && (kind === undefined || isReligiousGoal(kind));
     if (isReligious && !religious) return [];
     return [{
-      item: { id: `reco:${r.ruleId}:${r.fingerprint}`, kind: 'recommendation' as const, ruleId: r.ruleId, observation: RULE_TITLE[r.ruleId], cta: ACTION_LABEL[r.action!.code] ?? 'Voir', href: r.action!.href, religious: isReligious },
+      item: { id: `reco:${r.ruleId}:${r.fingerprint}`, kind: 'recommendation' as const, ruleId: r.ruleId, observation: recommendationTitle(r), cta: ACTION_LABEL[r.action!.code] ?? 'Voir', href: r.action!.href, religious: isReligious },
       urgent: r.severity === 'critical' || r.severity === 'high',
     }];
   });
@@ -262,11 +348,7 @@ export function buildHomeView(input: HomeViewInput): HomeView {
     situation: {
       netWorthCents: s.wealth.netWorthCents, wealthPartial: s.wealth.status === 'partial', balanceCents: s.totalBalanceCents,
       month: s.month.month, incomeCents: s.month.incomeCents, expenseCents: s.month.expenseCents, netCents: s.month.netCents, savingsRatePermille: s.month.savingsRatePermille,
-      capacity: { retainedCents: cap.capacityCents, availableCents: cap.availableCents, source: cap.capacitySource },
-      observedSurplus: {
-        cents: s.analysis.reliability === 'insufficient' ? null : s.analysis.capacity.observedCents,
-        months: s.analysis.monthsWithData, sufficient: s.analysis.reliability !== 'insufficient',
-      },
+      capacity: s.capacity,
       budgetLines: s.month.categories.filter((c) => c.limitCents !== null).sort((a, b) => b.spentCents - a.spentCents).slice(0, 4)
         .map((c) => ({ categorySlug: c.categorySlug, spentCents: c.spentCents, limitCents: c.limitCents!, status: c.status })),
     },

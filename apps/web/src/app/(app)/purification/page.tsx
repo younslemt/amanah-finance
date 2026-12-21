@@ -1,3 +1,4 @@
+import { DEMO_CONTRIBUTIONS } from '@/lib/demo-donations';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
@@ -83,11 +84,12 @@ export default async function PurificationPage() {
         <Notice tone="warning">Estimation à titre indicatif : ni fatwa ni certification. La méthodologie (brut ou net) relève de votre choix ou d’un avis religieux qualifié. Aucun paiement n’est effectué par l’application.</Notice>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-5" data-testid="synthese-purification">
-        <Card><Stat label="À examiner (net)" value={formatCents(summary.detectedCreditedCents)} /></Card>
+      <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-3" data-testid="synthese-purification">
+        <Card><Stat label="Intérêts détectés (net crédité)" value={formatCents(summary.detectedCreditedCents)} hint="en attente de votre décision" /></Card>
+        <Card><Stat label="Base de calcul choisie" value={basis ? basisLabel[basis] : 'Aucune'} hint={basis ? undefined : 'montants « à déterminer »'} /></Card>
         <Card><Stat label="Montant à déterminer" value={`${summary.toDetermineCount}`} hint={summary.toDetermineCount ? `${formatCents(summary.toDetermineCreditedCents)} net crédité` : undefined} /></Card>
-        <Card><Stat label="À purifier" value={formatCents(summary.toPurifyCents)} tone={summary.toPurifyCents > 0 ? 'critical' : 'default'} /></Card>
-        <Card><Stat label="Purifié" value={formatCents(summary.purifiedCents)} tone="positive" /></Card>
+        <Card><Stat label="Montant confirmé à purifier" value={formatCents(summary.toPurifyCents)} tone={summary.toPurifyCents > 0 ? 'critical' : 'default'} /></Card>
+        <Card><Stat label="Purification déclarée comme réalisée" value={formatCents(summary.purifiedCents)} tone="positive" /></Card>
         <Card><Stat label="Écarté (net)" value={formatCents(summary.rejectedCreditedCents)} /></Card>
       </div>
       <p className="mt-2 text-xs text-ink-muted" data-testid="purification-perimetre-detail" data-shared={sharedCount}>
@@ -227,8 +229,12 @@ export default async function PurificationPage() {
 }
 
 async function DemoPurification() {
-  const { purification: p } = await getSnapshot();
+  const s = await getSnapshot();
+  const p = s.purification;
   const t = fr.purification;
+  // Dons de purification fictifs déclarés jusqu'à la date de référence : montrés à part, jamais déduits
+  const gifts = DEMO_CONTRIBUTIONS.filter((c) => c.kind === 'purification' && c.paid_on <= s.asOf);
+  const giftsCents = gifts.reduce((x, c) => x + Number(c.amount_cents), 0);
   return (
     <>
       <PageHeader title={t.title} subtitle={t.intro} />
@@ -236,7 +242,15 @@ async function DemoPurification() {
         <Notice>{t.distinct}</Notice>
         <Notice tone="warning">{t.basisNotice}</Notice>
       </div>
-      <Card className="mt-4"><Stat label={t.pending} value={formatCents(p.detectedCreditedCents)} /></Card>
+      <div className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-3" data-testid="synthese-purification">
+        <Card><Stat label="Intérêts détectés (net crédité)" value={formatCents(p.detectedCreditedCents)} hint={`${p.candidates.length} opération(s) à examiner`} /></Card>
+        <Card><Stat label="Base de calcul choisie" value="Aucune" hint="Brut ou net : votre choix, non enregistrable en démonstration" /></Card>
+        <Card><Stat label="Montant à déterminer" value={`${p.candidates.length}`} hint="opération(s) : montant fixé selon la base choisie" /></Card>
+        <Card><Stat label="Montant confirmé à purifier" value={formatCents(0)} hint="aucune confirmation en démonstration" /></Card>
+        <Card><Stat label="Purification déclarée comme réalisée" value="—" hint="décisions non enregistrables en démonstration" /></Card>
+        <Card><Stat label="Dons de purification déclarés" value={formatCents(giftsCents)} hint="non rattachés à ces intérêts : jamais déduits" /></Card>
+      </div>
+      <p className="mt-2 text-xs text-ink-muted" data-testid="purification-avertissement">Un intérêt détecté n’est pas un montant à purifier : le montant dépend de la base de calcul choisie (méthode provisoire M-03) et de votre confirmation.</p>
       <Card className="mt-4">
         {p.candidates.length === 0 ? <p className="text-ink-muted">{t.empty}</p> : (
           <ul className="divide-y divide-line">

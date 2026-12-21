@@ -52,6 +52,8 @@ export interface EngagementsView {
     basis: 'saved' | 'live';
     calculationAsOf: string | null;
     statusLabel: string;
+    /** Dernier calcul enregistré et estimation actuelle (même modèle que l'accueil). */
+    comparison: ZakatCommitment['comparison'];
     /** Nombre de calculs enregistrés par la personne (historique sur /zakat). */
     historyCount: number;
   };
@@ -160,7 +162,7 @@ export function buildEngagementsView(input: EngagementsInput): EngagementsView {
   };
 
   return {
-    zakat: { view: z.view, lines, basis: z.basis, calculationAsOf: z.calculationAsOf, statusLabel: zakatStatusLabel(z), historyCount },
+    zakat: { view: z.view, lines, basis: z.basis, calculationAsOf: z.calculationAsOf, statusLabel: zakatStatusLabel(z), comparison: z.comparison, historyCount },
     purification,
     solidarity,
   };

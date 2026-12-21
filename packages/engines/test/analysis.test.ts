@@ -368,7 +368,8 @@ describe('Recommendation Engine', () => {
   });
   it('produit R2, R3, R4 et R6 justifiés par les données, hiérarchisés', () => {
     const a = analyzeFinances(base({ budgets: [{ month: '2026-08', categorySlug: 'alimentation', limitCents: 25_000 }] }));
-    const r = recommend({ analysis: a, goals: plan(a) });
+    // Capacité déclarée 1 200 €, dont 500 € prévus pour le projet : 700 € libres
+    const r = recommend({ analysis: a, goals: plan(a), declaredCapacity: { declaredCents: 120_000, plannedCents: 50_000 } });
     expect(r.map((x) => x.ruleId)).toEqual(['R3', 'R4', 'R2', 'R6']);
     expect(r.map((x) => x.rank)).toEqual([1, 2, 3, 4]);
     for (const x of r) {
@@ -379,7 +380,7 @@ describe('Recommendation Engine', () => {
     const r2 = r.find((x) => x.ruleId === 'R2')!;
     expect(r2.impact).toEqual({ monthlyCents: 10_750, annualCents: 129_000, params: { gapCents: 129_000 } });
     const r4 = r.find((x) => x.ruleId === 'R4')!;
-    expect(r4.finding.params).toMatchObject({ freeCents: 100_401, committedCents: 50_000 });
+    expect(r4.finding).toMatchObject({ code: 'unallocated_capacity', params: { freeCents: 70_000, capacityCents: 120_000, committedCents: 50_000, potentialCents: 30_401 } });
     const r6 = r.find((x) => x.ruleId === 'R6')!;
     expect(r6.impact).toMatchObject({ monthlyCents: 6_099, params: { kind: 'upper_bound' } });
   });
@@ -398,19 +399,30 @@ describe('Recommendation Engine', () => {
   });
   it('une recommandation écartée ne revient pas tant que la situation ne change pas', () => {
     const a = analyzeFinances(base());
-    const first = recommend({ analysis: a, goals: plan(a) });
+    const declaredCapacity = { declaredCents: 120_000, plannedCents: 50_000 };
+    const first = recommend({ analysis: a, goals: plan(a), declaredCapacity });
     const hidden = new Set([first[0].fingerprint]);
-    expect(recommend({ analysis: a, goals: plan(a) }, ).map((x) => x.fingerprint)).toContain(first[0].fingerprint);
-    expect(recommend({ analysis: a, goals: plan(a), hidden }).map((x) => x.fingerprint)).not.toContain(first[0].fingerprint);
+    expect(recommend({ analysis: a, goals: plan(a), declaredCapacity }).map((x) => x.fingerprint)).toContain(first[0].fingerprint);
+    expect(recommend({ analysis: a, goals: plan(a), declaredCapacity, hidden }).map((x) => x.fingerprint)).not.toContain(first[0].fingerprint);
   });
   it('n’utilise aucun objectif qui ne lui est pas fourni (objectifs religieux sans consentement)', () => {
     const a = analyzeFinances(base());
     const hajj: Goal = { id: 'h', kind: 'hajj', name: 'Hajj', targetCents: 900_000, targetDate: '2028-01-01', monthlyCapacityCents: 40_000 };
-    const without = recommend({ analysis: a, goals: [] }).find((x) => x.ruleId === 'R4')!;
-    const withHajj = recommend({ analysis: a, goals: [{ goal: hajj, plan: planGoal(hajj, [], a.asOf) }] }).find((x) => x.ruleId === 'R4')!;
-    expect(without.finding.params.committedCents).toBe(0);
-    expect(withHajj.finding.params.committedCents).toBe(40_000);
+    const declaredCapacity = { declaredCents: 100_000, plannedCents: 0 };
+    const without = recommend({ analysis: a, goals: [], declaredCapacity }).find((x) => x.ruleId === 'R4')!;
+    const withHajj = recommend({ analysis: a, goals: [{ goal: hajj, plan: planGoal(hajj, [], a.asOf) }], declaredCapacity }).find((x) => x.ruleId === 'R4')!;
+    expect(without.proposal.code).toBe('create_goal');
+    expect(withHajj.proposal.code).toBe('allocate_to_goals');
     expect(JSON.stringify(without)).not.toContain('hajj');
+  });
+  it('R4 sans capacité déclarée : l’excédent historique n’est jamais présenté comme disponible', () => {
+    const a = analyzeFinances(base());
+    const r4 = recommend({ analysis: a, goals: plan(a) }).find((x) => x.ruleId === 'R4')!;
+    expect(r4).toMatchObject({ severity: 'info', impact: null, finding: { code: 'capacity_to_confirm' }, proposal: { code: 'declare_capacity' } });
+    expect(r4.finding.params.estimatedCents).toBe(a.capacity.estimatedCents);
+    expect(r4.finding.params).not.toHaveProperty('freeCents');
+    // R2 ne chiffre pas l'effort sur une capacité que le foyer n'a pas confirmée
+    expect(recommend({ analysis: a, goals: plan(a) }).find((x) => x.ruleId === 'R2')!.impact).toBeNull();
   });
 });
 
@@ -420,11 +432,11 @@ describe('Recommendation Engine — pertinence', () => {
     expect(a.variance[0].repeated).toBe(true);
     expect(recommend({ analysis: a, goals: [] }).some((x) => x.ruleId === 'R3')).toBe(false); // 5 € de dépassement
   });
-  it('compte le rythme d’affectation observé comme un engagement', () => {
+  it('les mises de côté passées ne sont pas un engagement : seuls les montants mensuels prévus comptent', () => {
     const a = analyzeFinances(base());
     const g: Goal = { id: 'g', kind: 'personal', name: 'x', targetCents: 10_000_000, targetDate: '2040-01-01' };
-    const r4 = recommend({ analysis: a, goals: [{ goal: g, plan: planGoal(g, [], a.asOf), paceCents: 120_000 }] }).find((x) => x.ruleId === 'R4')!;
-    expect(r4.finding.params.committedCents).toBe(120_000);
+    const r4 = recommend({ analysis: a, goals: [{ goal: g, plan: planGoal(g, [], a.asOf), paceCents: 120_000 }], declaredCapacity: { declaredCents: 50_000, plannedCents: 0 } }).find((x) => x.ruleId === 'R4')!;
+    expect(r4.finding.params).toMatchObject({ committedCents: 0, freeCents: 50_000 });
   });
 });
 

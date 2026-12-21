@@ -3,7 +3,7 @@
  * recommandations et, si la finance islamique est activée, de la purification.
  */
 import type { PurificationSummary, Recommendation } from '@amanah/engines';
-import { ACTION_LABEL, RULE_TITLE } from './recommendation-text.ts';
+import { ACTION_LABEL, recommendationTitle } from './recommendation-text.ts';
 import { formatCents } from './format.ts';
 
 export interface NextAction { label: string; detail: string; href: string; source: 'recommendation' | 'religious' | 'data' }
@@ -18,7 +18,7 @@ export function nextActions(input: {
   for (const r of input.recommendations) {
     if (!r.action) continue;
     out.push({
-      label: ACTION_LABEL[r.action.code] ?? 'Voir', detail: RULE_TITLE[r.ruleId], href: r.action.href,
+      label: ACTION_LABEL[r.action.code] ?? 'Voir', detail: recommendationTitle(r), href: r.action.href,
       source: r.ruleId === 'R0' ? 'data' : 'recommendation',
     });
   }

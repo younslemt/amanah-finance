@@ -80,6 +80,12 @@ export interface RecommendationInput {
   /** R7 : date du jour et affectations, pour chiffrer les scénarios de rattrapage. */
   asOf?: IsoDate;
   allocations?: readonly GoalAllocation[];
+  /**
+   * Capacité d'épargne déclarée par le foyer et montants mensuels déjà prévus pour les projets
+   * (plan d'épargne). Seule cette capacité est proposée à la répartition : l'estimation tirée des
+   * relevés n'est qu'un potentiel « à confirmer » (même définition que l'accueil et le plan).
+   */
+  declaredCapacity?: { declaredCents: Cents | null; plannedCents: Cents };
 }
 
 /**
@@ -152,6 +158,9 @@ export function recommend(input: RecommendationInput): Recommendation[] {
   }
   const cap = a.capacity;
   const months = a.months.filter((m) => m.complete);
+  const declared = input.declaredCapacity?.declaredCents ?? null;
+  const planned = input.declaredCapacity?.plannedCents ?? 0;
+  const freeDeclared = declared === null ? null : Math.max(0, declared - planned);
 
   // R1 — dépenses supérieures aux revenus
   const last3 = months.slice(-3);
@@ -180,7 +189,8 @@ export function recommend(input: RecommendationInput): Recommendation[] {
     const r = a.reserve;
     const monthly = Math.ceil(r.gapCents / RECOMMENDATION_RULES.reserveRebuildMonths);
     const severity: Severity = r.monthsCovered < 1 ? 'critical' : r.monthsCovered < r.months / 2 ? 'high' : 'medium';
-    const capacity = cap.estimatedCents ?? 0;
+    // Capacité libre déclarée : jamais l'excédent historique
+    const capacity = freeDeclared ?? 0;
     out.push({
       ruleId: 'R2', fingerprint: `R2:${Math.floor(r.monthsCovered)}:${r.months}`, severity, subject: null,
       finding: { code: 'reserve_below_target', params: { monthsCovered: r.monthsCovered, targetMonths: r.months } },
@@ -214,29 +224,38 @@ export function recommend(input: RecommendationInput): Recommendation[] {
     });
   }
 
-  // R4 — capacité d'épargne non affectée
-  if (cap.estimatedCents !== null && cap.estimatedCents > 0) {
-    // Engagement mensuel : capacité déclarée, sinon rythme d'affectation observé
-    const committed = goals.filter((g) => g.plan.status !== 'achieved').reduce((s, g) => s + (g.goal.monthlyCapacityCents ?? g.paceCents ?? 0), 0);
-    const free = cap.estimatedCents - committed;
-    if (free >= RECOMMENDATION_RULES.unallocatedMinCents) {
-      // Répartition sans double allocation : chaque objectif reçoit au plus ce qui lui manque
-      const proposal = allocateShortfalls(free, goals.map((g) => ({ ...g, paceCents: g.goal.monthlyCapacityCents ?? g.paceCents ?? 0 })));
-      const allocated = free - proposal.unallocatedCents;
-      out.push({
-        ruleId: 'R4', fingerprint: `R4:${bucket(free)}`, severity: 'medium', subject: null,
-        finding: { code: 'unallocated_capacity', params: { freeCents: free, capacityCents: cap.estimatedCents, committedCents: committed } },
-        data: [
-          { code: 'estimated_capacity', value: cap.estimatedCents, unit: 'cents', source: src },
-          { code: 'committed_to_goals', value: committed, unit: 'cents', source: 'goals' },
-        ],
-        proposal: proposal.lines.some((l) => l.proposedCents > 0)
-          ? { code: 'allocate_to_goals', params: { allocatedCents: allocated, goals: proposal.lines.filter((l) => l.proposedCents > 0).length } }
-          : { code: 'create_goal', params: { freeCents: free } },
-        impact: { monthlyCents: free, annualCents: free * 12 },
-        action: { code: 'goals', href: '/goals' },
-      });
-    }
+  // R4 — capacité d'épargne non affectée : capacité DÉCLARÉE moins montants déjà prévus.
+  // Sans déclaration, l'estimation des relevés n'est proposée qu'« à confirmer », jamais répartie.
+  const potential = cap.estimatedCents !== null ? Math.max(0, cap.estimatedCents - (declared ?? 0)) : null;
+  if (freeDeclared !== null && freeDeclared >= RECOMMENDATION_RULES.unallocatedMinCents) {
+    const free = freeDeclared;
+    // Répartition sans double allocation : chaque objectif reçoit au plus ce qui lui manque
+    const proposal = allocateShortfalls(free, goals.map((g) => ({ ...g, paceCents: g.goal.monthlyCapacityCents ?? 0 })));
+    const allocated = free - proposal.unallocatedCents;
+    out.push({
+      ruleId: 'R4', fingerprint: `R4:${bucket(free)}`, severity: 'medium', subject: null,
+      finding: { code: 'unallocated_capacity', params: { freeCents: free, capacityCents: declared!, committedCents: planned, potentialCents: potential ?? 0 } },
+      data: [
+        { code: 'declared_capacity', value: declared!, unit: 'cents', source: 'household_declaration' },
+        { code: 'committed_to_goals', value: planned, unit: 'cents', source: 'savings_plan' },
+        ...(cap.estimatedCents !== null ? [{ code: 'estimated_capacity', value: cap.estimatedCents, unit: 'cents' as const, source: src }] : []),
+      ],
+      proposal: proposal.lines.some((l) => l.proposedCents > 0)
+        ? { code: 'allocate_to_goals', params: { allocatedCents: allocated, goals: proposal.lines.filter((l) => l.proposedCents > 0).length } }
+        : { code: 'create_goal', params: { freeCents: free } },
+      impact: { monthlyCents: free, annualCents: free * 12 },
+      action: { code: 'goals', href: '/goals' },
+    });
+  } else if (declared === null && cap.estimatedCents !== null && cap.estimatedCents >= RECOMMENDATION_RULES.unallocatedMinCents) {
+    out.push({
+      ruleId: 'R4', fingerprint: `R4:confirm:${bucket(cap.estimatedCents)}`, severity: 'info', subject: null,
+      finding: { code: 'capacity_to_confirm', params: { estimatedCents: cap.estimatedCents, observedCents: cap.observedCents ?? 0, months: cap.monthsUsed } },
+      data: [{ code: 'estimated_capacity', value: cap.estimatedCents, unit: 'cents', source: src }],
+      proposal: { code: 'declare_capacity', params: {} },
+      // Rien n'est chiffré tant que le foyer n'a pas confirmé sa capacité
+      impact: null,
+      action: { code: 'savings_plan', href: '/budget/plan-epargne' },
+    });
   }
 
   // R5 — concentration des dépenses

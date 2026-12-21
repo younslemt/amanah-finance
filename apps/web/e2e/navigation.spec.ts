@@ -56,7 +56,7 @@ test('Mes engagements : Zakat, purification et solidarité depuis les données e
 
   // Zakat : dernier calcul, statut, cinq notions sans provision inventée, accès au calcul et à l'historique
   const z = page.getByTestId('engagement-zakat');
-  await expect(z.getByTestId('zakat-dernier-calcul')).toContainText('Enregistré le 9 novembre 2026');
+  await expect(z.getByTestId('zakat-dernier-calcul')).toContainText('Enregistré le 31 octobre 2026');
   await expect(z.getByTestId('zakat-statut')).toHaveText('Zakat estimée due selon vos choix');
   await expect(z.getByTestId('zakat-ligne')).toHaveCount(4);
   await expect(z.locator('[data-kind="provision"]')).toHaveCount(0);

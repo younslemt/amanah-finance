@@ -50,17 +50,19 @@ describe('accueil Islamic-first : modèle de vue', () => {
     expect(z.view.lines.find((l) => l.kind === 'provision')!.cents).toBe(null);
   });
 
-  it('épargne : excédent observé, capacité retenue et part non affectée viennent de leurs moteurs, sans calcul ajouté', () => {
+  it('épargne : registre de capacité commun, sans calcul ajouté ; accueil = plan = recommandations', () => {
     const inp = inputs({ religious: true });
     const v = buildHomeView(inp);
-    const cap = capacityForGoal(inp.snapshot.savingsPlan, '__accueil__');
-    expect(v.situation.capacity).toEqual({ retainedCents: cap.capacityCents, availableCents: cap.availableCents, source: cap.capacitySource });
-    expect(v.situation.observedSurplus).toEqual({
-      cents: inp.snapshot.analysis.capacity.observedCents, months: inp.snapshot.analysis.monthsWithData, sufficient: true,
-    });
-    // Trois montants de natures différentes : la part non affectée est incluse dans la capacité retenue
-    expect(v.situation.capacity.availableCents!).toBeLessThanOrEqual(v.situation.capacity.retainedCents!);
-    expect(v.situation.capacity.availableCents).not.toBe(v.situation.balanceCents);
+    const c = v.situation.capacity;
+    expect(c).toEqual(inp.snapshot.capacity);
+    // Démonstration (audit du 21/12/2026) : excédent 1 722,96 €, capacité déclarée 500 €, 50 € prévus
+    expect(c).toMatchObject({ observedSurplusCents: 172_296, declaredCents: 50_000, plannedCents: 5_000, allocatedCents: 5_000, freeCents: 45_000, potentialExtraCents: 122_296 });
+    expect(capacityForGoal(inp.snapshot.savingsPlan, '__accueil__').availableCents).toBe(c.freeCents);
+    const r4 = inp.snapshot.recommendations.find((r) => r.ruleId === 'R4')!;
+    expect(r4.finding.params).toMatchObject({ freeCents: c.freeCents, capacityCents: c.declaredCents, committedCents: c.plannedCents });
+    // L'excédent observé n'est jamais présenté comme disponible
+    expect(c.freeCents).not.toBe(c.observedSurplusCents! - c.plannedCents);
+    expect(c.freeCents).not.toBe(v.situation.balanceCents);
   });
 
   it('projets : synthèse limitée, progression, objectif et prochaine étape du Journey', () => {

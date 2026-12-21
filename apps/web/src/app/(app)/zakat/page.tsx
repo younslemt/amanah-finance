@@ -16,6 +16,9 @@ import { toContribution } from '@/lib/contributions-view';
 import { CHOICE_OPTIONS, CHOICE_TEXT, zakatHistory, type HistoryEntry } from '@/lib/zakat-view';
 import { requiredZakatChoices, zakatSettlements, ZAKAT_RULESET, type ZakatChoices, type ZakatResult } from '@amanah/engines';
 import type { HouseholdSnapshot } from '@/lib/snapshot';
+import { zakatCommitment, type ZakatRecords } from '@/lib/home-view';
+import { ZakatComparisonBlock } from '@/components/finance/zakat-comparison';
+import { DEMO_CALCS, DEMO_CONTRIBUTIONS, DEMO_USER } from '@/lib/demo-donations';
 import { addAsset, addLiability, addMetalPrice, deleteAsset, deleteLiability, deleteMetalPrice, saveZakatCalculation, saveZakatSettings } from './actions';
 
 export const metadata: Metadata = { title: fr.zakat.title };
@@ -285,14 +288,29 @@ function History({ entries }: { entries: HistoryEntry[] }) {
   );
 }
 
+/** Dernier calcul enregistré, estimation actuelle, hypothèses et contributions (même modèle que l'accueil). */
+function Comparison({ s, records }: { s: HouseholdSnapshot; records: ZakatRecords | null }) {
+  const z = zakatCommitment(s, records);
+  return (
+    <Card className="mt-4">
+      <CardTitle>Calcul enregistré et estimation actuelle</CardTitle>
+      <ZakatComparisonBlock c={z.comparison} view={z.view} detailed />
+    </Card>
+  );
+}
+
 export default async function ZakatPage() {
   const t = fr.zakat;
   if (isDemoMode) {
     const s = await getSnapshot();
+    // Comme sur l'accueil : calcul enregistré et contributions fictifs, seulement avec le consentement
+    const { enabled } = await religiousAccess();
+    const records = enabled ? { userId: DEMO_USER, calculations: DEMO_CALCS, contributions: DEMO_CONTRIBUTIONS } : null;
     return (
       <>
-        <PageHeader title={t.title} subtitle="Démonstration : choix et biens fictifs" />
+        <PageHeader title={t.title} subtitle={`Démonstration : choix et biens fictifs, date de référence du ${formatDate(s.asOf)}`} />
         <Ruleset />
+        <Comparison s={s} records={records} />
         <Detail z={s.zakat} />
       </>
     );
@@ -311,6 +329,7 @@ export default async function ZakatPage() {
       <PageHeader title={t.title} subtitle="Zakat patrimoniale. La Zakat al-Fitr est suivie séparément." />
       <Ruleset />
       <p className="mt-3 text-sm"><Link href="/zakat/al-fitr" className="text-primary-800 underline">Zakat al-Fitr</Link> · <Link href="/dons" className="text-primary-800 underline">Dons et paiements de Zakat</Link></p>
+      <Comparison s={s} records={{ userId: ctx.userId, calculations: page.calculations, contributions: page.payments }} />
       <Detail z={s.zakat} />
       {s.zakat.result && ctx.canWrite ? (
         <ActionForm action={saveZakatCalculation} submitLabel="Enregistrer ce calcul" testId="form-enregistrer-calcul" className="mt-3" />

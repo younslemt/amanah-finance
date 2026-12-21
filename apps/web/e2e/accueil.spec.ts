@@ -34,32 +34,36 @@ test('Zakat : montant restant selon vos déclarations, calcul enregistré et con
   await expect(z).toHaveAttribute('data-basis', 'saved');
   await expect(z.getByTestId('zakat-reste')).toContainText('Montant restant selon vos déclarations');
   await expect(z.getByTestId('zakat-reste')).toHaveAttribute('data-complete', 'yes');
-  await expect(z.locator('[data-kind="estimated"]')).toContainText('480');
-  await expect(z.locator('[data-kind="declared"]')).toContainText('rapprochées');
+  // Deux montants distincts, datés, jamais fusionnés ; l'écart est expliqué
+  await expect(z.getByTestId('zakat-calcul-enregistre')).toContainText('31 octobre 2026');
+  await expect(z.getByTestId('zakat-calcul-enregistre')).toContainText(/480,00/);
+  await expect(z.getByTestId('zakat-estimation-actuelle')).toContainText('9 novembre 2026');
+  await expect(z.getByTestId('zakat-estimation-actuelle')).toContainText(/418,63/);
+  await expect(z.getByTestId('zakat-ecart')).toContainText(/61,37/);
+  await expect(z.getByTestId('zakat-contributions')).toContainText('rapprochées');
+  await expect(z.getByTestId('zakat-reste')).toContainText('calcul du 31 octobre 2026');
   await expect(z.getByTestId('badge-methode')).toHaveText('Méthode provisoire');
   // Aucune provision n'existe dans les moteurs : rien d'inventé
   await expect(page.getByTestId('accueil')).not.toContainText('Provision');
 });
 
-test('épargne : excédent observé, capacité retenue et part non affectée, clairement distingués', async ({ page }) => {
+test('épargne : six notions distinctes, même capacité libre que le plan d’épargne', async ({ page }) => {
   await page.goto('/dashboard');
   const box = page.getByTestId('capacite-disponible');
   await expect(box).toHaveAttribute('data-source', 'declared');
-  await expect(box.getByTestId('excedent-observe')).toContainText('Excédent mensuel observé');
-  await expect(box.getByTestId('capacite-retenue')).toContainText('Capacité d’épargne retenue pour le plan');
-  await expect(box.getByTestId('capacite-retenue')).toContainText('déclarée par vous');
-  await expect(box.getByTestId('capacite-non-affectee')).toContainText('Capacité d’épargne non affectée');
-  for (const id of ['excedent-observe', 'capacite-retenue', 'capacite-non-affectee']) {
-    await expect(box.getByTestId(id)).toContainText(/\d[\d\s\u202f\u00a0]*€\s*\/ mois/);
-  }
+  const ids = ['excedent-observe', 'capacite-declaree', 'capacite-planifiee', 'capacite-affectee', 'capacite-libre', 'potentiel-a-confirmer'];
+  for (const id of ids) await expect(box.getByTestId(id)).toContainText(/\d[\d\s\u202f\u00a0]*€\s*\/ mois/);
+  await expect(box.getByTestId('potentiel-a-confirmer')).toContainText('à confirmer');
   await expect(box.getByTestId('synthese')).toContainText('ne s’additionnent pas');
-  // Même capacité retenue que l'écran du plan d'épargne (moteur de planification ; l'accueil arrondit à l'euro)
+  await expect(box.getByTestId('synthese')).toContainText('pas une somme disponible');
   const digits = (t: string) => t.replace(/[^\d]/g, '');
-  const retained = digits((await box.getByTestId('capacite-retenue').locator('dd').textContent())!.split('/')[0]!);
+  const read = async (scope: import('@playwright/test').Locator, id: string) => digits((await scope.getByTestId(id).locator('dd').textContent())!.split(',')[0]!.split('/')[0]!);
+  const home = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await read(box, id)] as const)));
+  expect(home['capacite-libre']).toBe('450');
+  expect(home['excedent-observe']).toBe('1723');
   await page.goto('/budget/plan-epargne');
-  const plan = (await page.getByTestId('synthese-plan').textContent())!.match(/mensuelle\s*([\d\s\u202f\u00a0]+),\d\d/);
-  expect(plan).not.toBeNull();
-  expect(digits(plan![1]!)).toBe(retained);
+  const plan = page.getByTestId('synthese-plan');
+  for (const id of ['capacite-declaree', 'capacite-planifiee', 'capacite-libre']) expect(await read(plan, id)).toBe(home[id]);
 });
 
 test('projets : trois au plus, avancement, objectif, une seule prochaine étape chacun, accès à tous', async ({ page }) => {

@@ -80,14 +80,15 @@ test.describe.serial('Lot 3 — foyer à deux membres : engagements personnels e
     await pb.getByTestId('lien-purification').click();
     await expect(pb).toHaveURL(/\/purification$/);
     const synth = pb.getByTestId('synthese-purification');
-    expect(cents(await synth.getByText(/^À purifier$/).locator('xpath=following-sibling::p[1]').innerText())).toBe(370);
-    expect(cents(await synth.getByText(/^À examiner \(net\)$/).locator('xpath=following-sibling::p[1]').innerText())).toBe(0);
+    expect(cents(await synth.getByText(/^Montant confirmé à purifier$/).locator('xpath=following-sibling::p[1]').innerText())).toBe(370);
+    expect(cents(await synth.getByText(/^Intérêts détectés \(net crédité\)$/).locator('xpath=following-sibling::p[1]').innerText())).toBe(0);
     await expect(pb.getByTestId('purification-perimetre-detail')).toHaveAttribute('data-shared', '2');
     // Les éléments partagés restent consultables, signalés, sans action pour B
     await expect(pb.getByText('partagé par un membre du foyer').first()).toBeVisible();
     // Accueil : bloc « Mes engagements » cohérent (à examiner : aucun élément détecté de B)
     await pb.goto('/dashboard');
-    expect(cents(await pb.getByTestId('purification-accueil').locator('p').first().innerText())).toBe(0);
+    expect(cents(await pb.getByTestId('purification-accueil').getByTestId('purification-detectes').locator('dd').innerText())).toBe(0);
+    expect(cents(await pb.getByTestId('purification-accueil').getByTestId('purification-confirme').locator('dd').innerText())).toBe(370);
     await expect(pb.getByTestId('purification-accueil')).not.toContainText(/20,00/);
 
     // A : ses propres montants
@@ -124,7 +125,7 @@ test.describe.serial('Lot 3 — foyer à deux membres : engagements personnels e
     await expect(pb.getByRole('button', { name: /Annuler la confirmation|Remettre à examiner|Détecter|Enregistrer/ })).toHaveCount(0);
     // Ses éléments (dont son élément confirmé de 3,70 €) et ceux partagés restent visibles
     await expect(pb.getByTestId('liste-confirmes').getByTestId('element-purification')).toHaveCount(2);
-    expect(cents(await pb.getByTestId('synthese-purification').getByText(/^À purifier$/).locator('xpath=following-sibling::p[1]').innerText())).toBe(370);
+    expect(cents(await pb.getByTestId('synthese-purification').getByText(/^Montant confirmé à purifier$/).locator('xpath=following-sibling::p[1]').innerText())).toBe(370);
     await pb.goto('/finance-islamique');
     // Ni bouton « + », ni import dans le menu profil
     await expect(pb.getByTestId('bouton-actions-rapides-ordinateur')).toHaveCount(0);

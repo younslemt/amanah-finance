@@ -156,7 +156,7 @@ for (const s of [
 test('le tableau de bord présente situation, engagements, projets, calendrier, patrimoine et actions', async ({ page }) => {
   await page.goto('/dashboard');
   await expect(page.getByTestId('ma-situation')).toContainText('Ma situation financière');
-  await expect(page.getByTestId('synthese')).toContainText('par mois');
+  await expect(page.getByTestId('synthese')).toContainText('ne s’additionnent pas');
   await expect(page.getByTestId('capacite-disponible')).toContainText('/ mois');
   await expect(page.getByTestId('dashboard-finance-islamique')).toBeVisible();
   await expect(page.getByTestId('projet-accueil').first()).toBeVisible();

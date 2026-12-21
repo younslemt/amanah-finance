@@ -6,8 +6,10 @@
  * - Répartition globale sans double allocation (même principe que allocateShortfalls,
  *   Sprint 3) : les projets sont servis par priorité puis par échéance, et la somme
  *   financée ne dépasse jamais la capacité.
- * - Capacité : celle déclarée par le foyer si elle existe, sinon l'estimation de l'analyse ;
- *   inconnue sinon (le plan est alors montré sans conclusion sur l'équilibre).
+ * - Capacité : UNIQUEMENT celle déclarée par le foyer. L'excédent observé ou l'estimation tirée
+ *   des relevés n'est jamais répartie automatiquement : c'est un potentiel, montré « à confirmer ».
+ *   Sans capacité déclarée, le plan est montré sans conclusion sur l'équilibre.
+ * - Définitions communes à l'accueil, au plan, aux projets et aux recommandations : `capacityLedger`.
  */
 import type { Cents } from './money.ts';
 import type { IsoDate } from './dates.ts';
@@ -32,10 +34,15 @@ export interface SavingsPlanLine {
 }
 
 export interface SavingsPlan {
+  /** Capacité déclarée par le foyer (null : non déclarée). */
   capacityCents: Cents | null;
-  capacitySource: 'declared' | 'estimated' | 'unknown';
-  /** Somme des montants mensuels prévus. */
+  capacitySource: 'declared' | 'unknown';
+  /** Estimation d'après les relevés, conservée pour information : jamais répartie. */
+  estimatedCapacityCents: Cents | null;
+  /** Somme des montants mensuels prévus (capacité planifiée). */
   assignedCents: Cents;
+  /** Part des montants prévus couverte par la capacité déclarée (capacité déjà affectée). */
+  fundedCents: Cents;
   /** Capacité restant libre (négative si le plan dépasse la capacité), null si capacité inconnue. */
   freeCents: Cents | null;
   /** Dépassement de capacité (0 si équilibré). */
@@ -51,8 +58,9 @@ export function buildSavingsPlan(input: {
   goals: ReadonlyArray<{ goal: Goal; plan: GoalPlan }>;
   allocations: readonly GoalAllocation[];
 }): SavingsPlan {
-  const capacity = input.declaredCapacityCents ?? input.estimatedCapacityCents;
-  const source: SavingsPlan['capacitySource'] = input.declaredCapacityCents !== null ? 'declared' : input.estimatedCapacityCents !== null ? 'estimated' : 'unknown';
+  // L'estimation des relevés n'est jamais une capacité disponible : seule la déclaration compte
+  const capacity = input.declaredCapacityCents;
+  const source: SavingsPlan['capacitySource'] = capacity !== null ? 'declared' : 'unknown';
   const active = input.goals.filter(({ goal, plan }) => isPlannable(goal) && plan.remainingCents > 0)
     .sort((a, b) => (a.goal.priority ?? 3) - (b.goal.priority ?? 3)
       || (a.goal.targetDate < b.goal.targetDate ? -1 : a.goal.targetDate > b.goal.targetDate ? 1 : 0)
@@ -76,7 +84,8 @@ export function buildSavingsPlan(input: {
   const free = capacity === null ? null : capacity - assigned;
   const over = free !== null && free < 0 ? -free : 0;
   return {
-    capacityCents: capacity, capacitySource: source, assignedCents: assigned, freeCents: free, overcommittedCents: over, lines,
+    capacityCents: capacity, capacitySource: source, estimatedCapacityCents: input.estimatedCapacityCents,
+    assignedCents: assigned, fundedCents: lines.reduce((s, l) => s + l.fundedCents, 0), freeCents: free, overcommittedCents: over, lines,
     imbalance: { overcommitted: over > 0, lateGoals: lines.filter((l) => l.status === 'late').length, underfundedGoals: lines.filter((l) => l.status === 'underfunded').length },
   };
 }
@@ -96,5 +105,50 @@ export function capacityForGoal(plan: SavingsPlan, goalId: string): GoalCapacity
   return {
     capacityCents: plan.capacityCents, capacitySource: plan.capacitySource, engagedByOthersCents: engaged,
     availableCents: plan.capacityCents === null ? null : Math.max(0, plan.capacityCents - engaged),
+  };
+}
+
+/**
+ * Registre de capacité d'épargne : SIX notions distinctes, mêmes définitions sur tous les écrans.
+ * Aucune ne s'additionne aux autres ni au solde des comptes.
+ * - observedSurplusCents : excédent mensuel observé (médiane des mois complets) — un constat ;
+ * - declaredCents : capacité d'épargne déclarée par le foyer — la seule répartie ;
+ * - plannedCents : somme des montants mensuels prévus pour les projets actifs ;
+ * - allocatedCents : part de ces montants couverte par la capacité déclarée (déjà affectée) ;
+ * - freeCents : capacité déclarée non encore prévue pour un projet (jamais négative) ;
+ * - potentialExtraCents : ce que les relevés laissent penser possible EN PLUS de la capacité
+ *   déclarée (ou en tout, sans déclaration) — à confirmer par le foyer, jamais utilisé seul.
+ */
+export interface CapacityLedger {
+  observedSurplusCents: Cents | null;
+  observedMonths: number;
+  /** Assez de mois complets pour que l'excédent observé soit significatif. */
+  observedSufficient: boolean;
+  declaredCents: Cents | null;
+  plannedCents: Cents;
+  allocatedCents: Cents;
+  freeCents: Cents | null;
+  /** Montants prévus au-delà de la capacité déclarée (0 si équilibré). */
+  overcommittedCents: Cents;
+  potentialExtraCents: Cents | null;
+}
+
+export function capacityLedger(plan: SavingsPlan, analysis: {
+  observedCents: Cents | null; estimatedCents: Cents | null; monthsUsed: number; sufficient: boolean;
+}): CapacityLedger {
+  const declared = plan.capacitySource === 'declared' ? plan.capacityCents : null;
+  // Potentiel : estimation des relevés au-delà de la déclaration, seulement si les données suffisent
+  const estimate = analysis.sufficient ? analysis.estimatedCents : null;
+  const potential = estimate === null ? null : Math.max(0, estimate - (declared ?? 0));
+  return {
+    observedSurplusCents: analysis.sufficient ? analysis.observedCents : null,
+    observedMonths: analysis.monthsUsed,
+    observedSufficient: analysis.sufficient,
+    declaredCents: declared,
+    plannedCents: plan.assignedCents,
+    allocatedCents: declared === null ? 0 : plan.fundedCents,
+    freeCents: declared === null ? null : Math.max(0, declared - plan.assignedCents),
+    overcommittedCents: plan.overcommittedCents,
+    potentialExtraCents: potential,
   };
 }

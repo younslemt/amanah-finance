@@ -1,3 +1,4 @@
+import { getSnapshot } from '@/lib/data';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Badge, Card, CardTitle, Notice, PageHeader, Stat } from '@/components/ui';
@@ -184,7 +185,12 @@ function Notices() {
 export default async function DonsPage() {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Brussels' }).format(new Date());
   if (isDemoMode) {
-    const m = donationsModel({ userId: DEMO_USER, contributions: DEMO_CONTRIBUTIONS, fitr: DEMO_FITR, calculations: DEMO_CALCS, debits: DEMO_DEBITS });
+    // Date de référence de la démonstration (date simulée) : rien de postérieur n'est compté
+    const { asOf } = await getSnapshot();
+    const m = donationsModel({
+      userId: DEMO_USER, contributions: DEMO_CONTRIBUTIONS.filter((c) => c.paid_on <= asOf), fitr: DEMO_FITR,
+      calculations: DEMO_CALCS.filter((c) => c.as_of <= asOf), debits: DEMO_DEBITS.filter((d) => d.booked_on <= asOf),
+    });
     return (
       <>
         <PageHeader title={TITLE} subtitle={INTRO} />

@@ -30,7 +30,11 @@ export interface ContributionRow {
   confirmation_source?: 'partner' | 'proof' | null; confirmed_on?: string | null;
 }
 export interface FitrRow { id: string; owner_id: string; civil_year: number; hijri_year?: number | null; hijri_year_status?: 'to_confirm' | 'confirmed' | null; persons: number; amount_per_person_cents: number | string; due_cents: number | string; amount_source: string }
-export interface CalcSummaryRow { id: string; owner_id: string; as_of: string; status: 'to_determine' | 'below_nisab' | 'hawl_incomplete' | 'due'; zakat_due_cents: number | string }
+export interface CalcSummaryRow {
+  id: string; owner_id: string; as_of: string; status: 'to_determine' | 'below_nisab' | 'hawl_incomplete' | 'due'; zakat_due_cents: number | string;
+  /** Calcul fictif de démonstration : ses biens, prix et choix ne sont pas conservés. */
+  fixture?: true;
+}
 export interface DebitRow { id: string; booked_on: string; amount_cents: number | string; description: string }
 
 const n = (v: number | string): number => {

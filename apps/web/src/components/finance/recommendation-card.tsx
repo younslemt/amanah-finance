@@ -2,7 +2,7 @@ import Link from 'next/link';
 import type { Recommendation } from '@amanah/engines';
 import { Badge } from '@/components/ui';
 import { ActionForm } from '@/components/forms/action-form';
-import { ACTION_LABEL, dataLine, findingText, impactText, proposalText, RULE_TITLE, SEVERITY_LABEL } from '@/lib/recommendation-text';
+import { ACTION_LABEL, dataLine, findingText, impactText, proposalText, recommendationTitle, SEVERITY_LABEL } from '@/lib/recommendation-text';
 import { setRecommendationFeedback } from '@/app/(app)/recommandations/actions';
 
 const tone = { critical: 'critical', high: 'warning', medium: 'neutral', info: 'neutral' } as const;
@@ -11,9 +11,9 @@ const tone = { critical: 'critical', high: 'warning', medium: 'neutral', info: '
 export function RecommendationCard({ r, interactive, compact = false }: { r: Recommendation; interactive: boolean; compact?: boolean }) {
   const impact = impactText(r);
   return (
-    <article className="rounded-xl border border-line bg-paper p-4" data-testid="recommandation" data-rule={r.ruleId}>
+    <article className="rounded-xl border border-line bg-paper p-4" data-testid="recommandation" data-rule={r.ruleId} data-finding={r.finding.code} data-free={typeof r.finding.params.freeCents === 'number' ? r.finding.params.freeCents : ''}>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <h3 className="font-medium text-primary-900">{RULE_TITLE[r.ruleId]}</h3>
+        <h3 className="font-medium text-primary-900">{recommendationTitle(r)}</h3>
         <Badge tone={tone[r.severity]}>{SEVERITY_LABEL[r.severity]}</Badge>
       </div>
       <p className="mt-2 text-sm">{findingText(r)}</p>
