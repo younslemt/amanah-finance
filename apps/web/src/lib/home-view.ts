@@ -40,7 +40,7 @@ export interface HomeViewInput {
   religiousEnabled: boolean;
   layoutPreference: unknown;
   snapshot: HouseholdSnapshot;
-  data: Pick<HouseholdData, 'accounts' | 'transactions' | 'allocations'>;
+  data: Pick<HouseholdData, 'accounts' | 'transactions' | 'allocations' | 'purificationItems'>;
   calendar: readonly CalendarEvent[];
   suggestions: readonly Suggestion[];
   /** Fourni seulement avec consentement (null sinon : rien n'est chargé). */
@@ -221,7 +221,7 @@ export function zakatCommitment(s: HouseholdSnapshot, records: ZakatRecords | nu
 }
 
 /** Purification à la date de référence : constats et décisions séparés, sans montant inventé. */
-export function purificationOverview(s: HouseholdSnapshot, data: HouseholdData, records: ZakatRecords | null): NonNullable<HomeView['commitments']>['purification'] {
+export function purificationOverview(s: HouseholdSnapshot, data: Pick<HouseholdData, 'purificationItems'>, records: ZakatRecords | null): NonNullable<HomeView['commitments']>['purification'] {
   const items = data.purificationItems;
   const gifts = (records?.contributions ?? []).filter((c) => c.owner_id === records!.userId && c.kind === 'purification' && c.paid_on <= s.asOf);
   const declaredGifts = { count: gifts.length, cents: gifts.reduce((t, c) => t + num(c.amount_cents), 0) };
